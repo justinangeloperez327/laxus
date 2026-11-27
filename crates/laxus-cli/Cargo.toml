@@ -1,0 +1,20 @@
+[package]
+name = "laxus-cli"
+description = "The laxus command-line tool: scaffolding, generators and app command proxy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "laxus"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4"
+rand = "0.8"
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile = "3"

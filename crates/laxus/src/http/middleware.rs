@@ -1,0 +1,420 @@
+//! Middleware trait, registry and the framework's global middleware.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{Html, IntoResponse, Response};
+
+use super::response::{FlashData, RedirectTarget};
+use super::wants_json;
+use crate::app::Application;
+use crate::error::{Error, ErrorKind, ErrorReport, Result};
+use crate::session::Session;
+
+/// Route middleware. Register with `AppBuilder::middleware("name", m)`.
+#[async_trait]
+pub trait Middleware: Send + Sync + 'static {
+    async fn handle(&self, req: Request, next: Next) -> Response;
+}
+
+/// Parameters given after a colon: `"throttle:60,1"` → `["60", "1"]`.
+#[derive(Debug, Clone, Default)]
+pub struct MiddlewareParams(pub Vec<String>);
+
+struct FnMiddleware<F>(F);
+
+#[async_trait]
+impl<F, Fut> Middleware for FnMiddleware<F>
+where
+    F: Fn(Request, Next) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Response> + Send + 'static,
+{
+    async fn handle(&self, req: Request, next: Next) -> Response {
+        (self.0)(req, next).await
+    }
+}
+
+/// Wraps an async function as middleware.
+///
+/// ```ignore
+/// middleware_fn(|req, next| async move { next.run(req).await })
+/// ```
+pub fn middleware_fn<F, Fut>(f: F) -> Arc<dyn Middleware>
+where
+    F: Fn(Request, Next) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Response> + Send + 'static,
+{
+    Arc::new(FnMiddleware(f))
+}
+
+/// Named middleware and middleware groups.
+#[derive(Default)]
+pub struct MiddlewareRegistry {
+    named: RwLock<HashMap<String, Arc<dyn Middleware>>>,
+    groups: RwLock<HashMap<String, Vec<String>>>,
+}
+
+impl MiddlewareRegistry {
+    pub fn register(&self, name: &str, m: Arc<dyn Middleware>) {
+        self.named.write().unwrap().insert(name.to_string(), m);
+    }
+
+    pub fn group(&self, name: &str, members: Vec<String>) {
+        self.groups
+            .write()
+            .unwrap()
+            .insert(name.to_string(), members);
+    }
+
+    /// Adds middleware to the end of an existing group.
+    pub fn append_to_group(&self, name: &str, member: &str) {
+        self.groups
+            .write()
+            .unwrap()
+            .entry(name.to_string())
+            .or_default()
+            .push(member.to_string());
+    }
+
+    pub fn get(&self, name: &str) -> Option<Arc<dyn Middleware>> {
+        self.named.read().unwrap().get(name).cloned()
+    }
+
+    /// Expands group names recursively, removing duplicates (first wins).
+    pub fn expand(&self, names: &[String]) -> Result<Vec<String>> {
+        let groups = self.groups.read().unwrap();
+        let mut out = vec![];
+        fn walk(
+            n: &str,
+            groups: &HashMap<String, Vec<String>>,
+            out: &mut Vec<String>,
+            depth: usize,
+        ) -> Result<()> {
+            if depth > 16 {
+                return Err(Error::Config(format!(
+                    "middleware group `{n}` is recursive"
+                )));
+            }
+            match groups.get(n) {
+                Some(members) => {
+                    for m in members {
+                        walk(m, groups, out, depth + 1)?;
+                    }
+                }
+                None => {
+                    if !out.iter().any(|o| o == n) {
+                        out.push(n.to_string());
+                    }
+                }
+            }
+            Ok(())
+        }
+        for n in names {
+            walk(n, &groups, &mut out, 0)?;
+        }
+        Ok(out)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Global middleware
+// ---------------------------------------------------------------------------
+
+/// Turns `POST` + `_method=PUT` (form field or `X-HTTP-Method-Override`) into `PUT`.
+pub(crate) async fn method_spoofing(mut req: Request, next: Next) -> Response {
+    if req.method() == Method::POST {
+        let header_override = req
+            .headers()
+            .get("x-http-method-override")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let mut method = header_override;
+        let is_form = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|ct| ct.starts_with("application/x-www-form-urlencoded"));
+        if method.is_none() && is_form {
+            let (parts, body) = req.into_parts();
+            let bytes = match axum::body::to_bytes(body, 16 * 1024 * 1024).await {
+                Ok(b) => b,
+                Err(_) => return Error::http(413, "Payload Too Large").into_response(),
+            };
+            method = form_urlencoded::parse(&bytes)
+                .find(|(k, _)| k == "_method")
+                .map(|(_, v)| v.into_owned());
+            req = Request::from_parts(parts, Body::from(bytes));
+        }
+        if let Some(m) =
+            method.and_then(|m| Method::from_bytes(m.to_ascii_uppercase().as_bytes()).ok())
+        {
+            if matches!(m, Method::PUT | Method::PATCH | Method::DELETE) {
+                *req.method_mut() = m;
+            }
+        }
+    }
+    next.run(req).await
+}
+
+/// Adds an `x-request-id` header (reusing the incoming one).
+pub(crate) async fn request_id(mut req: Request, next: Next) -> Response {
+    let id = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    if let Ok(v) = HeaderValue::from_str(&id) {
+        req.headers_mut().insert("x-request-id", v.clone());
+        let mut res = next.run(req).await;
+        res.headers_mut().insert("x-request-id", v);
+        return res;
+    }
+    next.run(req).await
+}
+
+/// Returns 503 while `storage/framework/down` exists (`laxus down`).
+pub(crate) async fn maintenance(
+    State(app): State<Application>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let marker = app.path("storage/framework/down");
+    if marker.exists() {
+        let secret = std::fs::read_to_string(&marker).unwrap_or_default();
+        let secret = secret.trim();
+        let bypass = !secret.is_empty()
+            && req
+                .uri()
+                .query()
+                .is_some_and(|q| q.contains(&format!("secret={secret}")));
+        if !bypass {
+            if wants_json(req.headers(), req.uri().path()) {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    axum::Json(serde_json::json!({"message": "Service Unavailable"})),
+                )
+                    .into_response();
+            }
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Html(simple_page(503, "Service Unavailable", None)),
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
+}
+
+/// The HTTP kernel: resolves redirect targets, applies flash data and renders errors
+/// as JSON, HTML or a redirect depending on the request.
+pub(crate) async fn kernel(State(app): State<Application>, req: Request, next: Next) -> Response {
+    let json = wants_json(req.headers(), req.uri().path());
+    let referer = req
+        .headers()
+        .get(header::REFERER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let session = req.extensions().get::<Session>().cloned();
+    let mut res = next.run(req).await;
+
+    if let Some(FlashData(items)) = res.extensions_mut().remove::<FlashData>() {
+        if let Some(s) = &session {
+            for (k, v) in items {
+                s.flash(&k, v);
+            }
+        }
+    }
+    if let Some(target) = res.extensions_mut().remove::<RedirectTarget>() {
+        let url = match target {
+            RedirectTarget::Back => referer.clone().unwrap_or_else(|| "/".into()),
+            RedirectTarget::Route(name, params) => {
+                let p: Vec<(&str, String)> = params
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.clone()))
+                    .collect();
+                match app.route_url(&name, &p) {
+                    Ok(u) => u,
+                    Err(e) => return e.into_response(),
+                }
+            }
+        };
+        if let Ok(v) = HeaderValue::from_str(&url) {
+            res.headers_mut().insert(header::LOCATION, v);
+        }
+    }
+    if let Some(report) = res.extensions().get::<Arc<ErrorReport>>().cloned() {
+        return render_error(&app, &report, json, referer, session);
+    }
+    res
+}
+
+fn render_error(
+    app: &Application,
+    report: &ErrorReport,
+    json: bool,
+    referer: Option<String>,
+    session: Option<Session>,
+) -> Response {
+    let debug = app.is_debug();
+    if !json {
+        if report.kind == ErrorKind::Validation {
+            if let Some(s) = &session {
+                if let Some(errors) = &report.errors {
+                    s.flash("errors", serde_json::to_value(errors).unwrap_or_default());
+                }
+                if let Some(input) = &report.input {
+                    let mut input = input.clone();
+                    if let Some(obj) = input.as_object_mut() {
+                        for secret in ["password", "password_confirmation", "_token"] {
+                            obj.remove(secret);
+                        }
+                    }
+                    s.flash("_old_input", input);
+                }
+                let to = referer.unwrap_or_else(|| "/".into());
+                return axum::response::Redirect::to(&to).into_response();
+            }
+        }
+        if report.kind == ErrorKind::Unauthenticated {
+            let login = app.config().string("auth.login_path", "/login");
+            return axum::response::Redirect::to(&login).into_response();
+        }
+    }
+    if json {
+        let mut body = serde_json::json!({ "message": report.message });
+        if let Some(errors) = &report.errors {
+            body["errors"] = serde_json::to_value(errors).unwrap_or_default();
+        }
+        if debug && report.status.is_server_error() {
+            body["exception"] = serde_json::Value::String(report.detail.clone());
+        }
+        return (report.status, axum::Json(body)).into_response();
+    }
+    let template = format!("errors.{}", report.status.as_u16());
+    if let Ok(views) = app.views() {
+        if views.exists(&template) {
+            let ctx = minijinja::context! { status => report.status.as_u16(), message => report.message.clone() };
+            if let Ok(html) = views.render_template(&template, ctx) {
+                return (report.status, Html(html)).into_response();
+            }
+        }
+    }
+    let detail = (debug && report.status.is_server_error()).then_some(report.detail.as_str());
+    (
+        report.status,
+        Html(simple_page(report.status.as_u16(), &report.message, detail)),
+    )
+        .into_response()
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub(crate) fn simple_page(status: u16, message: &str, detail: Option<&str>) -> String {
+    let detail = detail
+        .map(|d| format!("<pre style=\"text-align:left;white-space:pre-wrap;background:#f4f4f5;padding:1rem;border-radius:6px;overflow:auto\">{}</pre>", escape(d)))
+        .unwrap_or_default();
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>{status} {msg}</title></head><body style=\"font-family:system-ui,sans-serif;color:#18181b;max-width:56rem;margin:15vh auto;padding:0 1rem;text-align:center\">\
+         <h1 style=\"font-size:1.25rem;font-weight:500\">{status} | {msg}</h1>{detail}</body></html>",
+        msg = escape(message)
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Built-in route middleware
+// ---------------------------------------------------------------------------
+
+/// `throttle:<max>,<minutes>` — fixed-window rate limit per client IP (or user).
+#[derive(Default)]
+pub struct Throttle {
+    hits: Mutex<HashMap<String, (Instant, u64)>>,
+}
+
+#[async_trait]
+impl Middleware for Throttle {
+    async fn handle(&self, req: Request, next: Next) -> Response {
+        let params = req
+            .extensions()
+            .get::<MiddlewareParams>()
+            .cloned()
+            .unwrap_or_default();
+        let max: u64 = params.0.first().and_then(|p| p.parse().ok()).unwrap_or(60);
+        let minutes: u64 = params.0.get(1).and_then(|p| p.parse().ok()).unwrap_or(1);
+        let window = Duration::from_secs(minutes * 60);
+        let client = client_ip(&req);
+        let key = format!("{client}|{}", req.uri().path());
+        let (remaining, retry_after) = {
+            let mut hits = self.hits.lock().unwrap();
+            let now = Instant::now();
+            let entry = hits.entry(key).or_insert((now, 0));
+            if now.duration_since(entry.0) >= window {
+                *entry = (now, 0);
+            }
+            entry.1 += 1;
+            let retry = window.saturating_sub(now.duration_since(entry.0)).as_secs();
+            (max as i64 - entry.1 as i64, retry)
+        };
+        if remaining < 0 {
+            let mut res = Error::http(429, "Too Many Attempts.").into_response();
+            res.headers_mut()
+                .insert("retry-after", HeaderValue::from(retry_after));
+            return res;
+        }
+        let mut res = next.run(req).await;
+        res.headers_mut()
+            .insert("x-ratelimit-limit", HeaderValue::from(max));
+        res.headers_mut().insert(
+            "x-ratelimit-remaining",
+            HeaderValue::from(remaining.max(0) as u64),
+        );
+        res
+    }
+}
+
+/// Best-effort client IP: `X-Forwarded-For`, then the socket address.
+pub fn client_ip(req: &Request) -> String {
+    if let Some(f) = req
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(ip) = f.split(',').next() {
+            return ip.trim().to_string();
+        }
+    }
+    req.extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// `signed` — rejects requests whose URL signature is missing, invalid or expired.
+pub struct ValidateSignature;
+
+#[async_trait]
+impl Middleware for ValidateSignature {
+    async fn handle(&self, req: Request, next: Next) -> Response {
+        let Some(app) = req.extensions().get::<Application>().cloned() else {
+            return Error::msg("application missing").into_response();
+        };
+        let uri = req.uri().to_string();
+        match app.encrypter() {
+            Ok(enc) if crate::crypt::verify_signed_url(&enc, &uri) => next.run(req).await,
+            _ => Error::http(403, "Invalid signature.").into_response(),
+        }
+    }
+}
