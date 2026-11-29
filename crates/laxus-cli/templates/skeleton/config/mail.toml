@@ -1,0 +1,13 @@
+# log | array | smtp (smtp needs laxus' `smtp` feature)
+default = "${MAIL_MAILER:log}"
+
+[from]
+address = "${MAIL_FROM_ADDRESS:hello@example.com}"
+name = "${MAIL_FROM_NAME:{{app_title}}}"
+
+[smtp]
+host = "${MAIL_HOST:127.0.0.1}"
+port = "${MAIL_PORT:587}"
+username = "${MAIL_USERNAME:}"
+password = "${MAIL_PASSWORD:}"
+tls = "${MAIL_TLS:true}"

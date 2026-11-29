@@ -1,0 +1,9 @@
+# file | memory | database | none
+driver = "${SESSION_DRIVER:file}"
+# Minutes
+lifetime = 120
+cookie = "blog_session"
+secure = "${SESSION_SECURE_COOKIE:false}"
+same_site = "Lax"
+# Paths that skip CSRF verification, e.g. ["/webhooks/*"]
+csrf_except = []

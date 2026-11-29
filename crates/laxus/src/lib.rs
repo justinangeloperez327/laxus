@@ -57,8 +57,9 @@ pub mod prelude {
     pub use crate::events::Listener;
     pub use crate::fake::Faker;
     pub use crate::http::{
-        Bound, Form, Html, Inject, IntoResponse, Json, Pagination, Path, Query, Redirect, Request,
-        Resource, Response, Router, StatusCode, abort, back, json, or_404, redirect,
+        Bound, Form, Html, Inject, IntoResponse, Json, Middleware, Next, Pagination, Path, Query,
+        Redirect, Request, Resource, Response, Router, StatusCode, abort, back, json, or_404,
+        redirect,
     };
     pub use crate::mail::Mailable;
     pub use crate::queue::Job;
@@ -68,6 +69,7 @@ pub mod prelude {
     pub use crate::view::Views;
     pub use crate::{Model, Validate, async_trait, context};
     pub use serde::{Deserialize, Serialize};
+    pub use std::sync::Arc;
 }
 
 /// Builds the application and runs the console kernel with the process arguments

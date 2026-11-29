@@ -1,0 +1,3 @@
+# file | memory | database
+default = "${CACHE_STORE:file}"
+prefix = "blog_"

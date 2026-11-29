@@ -1,0 +1,4 @@
+# Where guests are sent when a page needs login.
+login_path = "/login"
+# Where logged-in users go after login (and from guest-only pages).
+home = "/dashboard"

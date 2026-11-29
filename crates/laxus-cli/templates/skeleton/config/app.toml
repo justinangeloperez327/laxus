@@ -1,0 +1,11 @@
+name = "${APP_NAME:{{app_title}}}"
+env = "${APP_ENV:production}"
+debug = "${APP_DEBUG:false}"
+key = "${APP_KEY:}"
+url = "${APP_URL:http://localhost:8000}"
+host = "${APP_HOST:127.0.0.1}"
+port = "${APP_PORT:8000}"
+locale = "en"
+fallback_locale = "en"
+# Maximum request body size in bytes.
+max_body_size = 8388608

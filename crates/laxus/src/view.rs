@@ -227,7 +227,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Views {
         let session = parts.extensions.get::<Session>().cloned();
         let globals = match &session {
             Some(s) => minijinja::context! {
-                csrf_token => s.token(),
+                __csrf_token => s.token(),
                 errors => Value::from_serialize(s.errors()),
                 __old => Value::from_serialize(s.get_value("_old_input").unwrap_or_default()),
                 __session => Value::from_serialize(s.all()),

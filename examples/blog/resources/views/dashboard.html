@@ -1,0 +1,10 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Dashboard</h1>
+    <p>You're logged in as <strong>{{ user.name }}</strong> ({{ user.email }}).</p>
+</div>
+{% endblock %}

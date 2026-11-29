@@ -1,0 +1,7 @@
+# Built-in disks: `local` (storage/app) and `public` (storage/app/public, served at /storage).
+default = "local"
+
+# [disks.uploads]
+# driver = "local"
+# root = "storage/app/uploads"
+# url = "/uploads"

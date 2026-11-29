@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% block title %}{{ config('app.name') }}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+</head>
+<body>
+    <header class="nav">
+        <a class="brand" href="/">{{ config('app.name') }}</a>
+        <nav>{% block nav %}
+        {% if auth_id %}
+            <a href="{{ route('dashboard') }}">Dashboard</a>
+            <form method="post" action="{{ route('logout') }}">{{ csrf_field() }}<button class="link" type="submit">Log out</button></form>
+        {% else %}
+            <a href="{{ route('login') }}">Log in</a>
+            <a href="{{ route('register') }}">Register</a>
+        {% endif %}
+        {% endblock %}</nav>
+    </header>
+    <main class="container">
+        {% if session('status') %}<div class="flash">{{ session('status') }}</div>{% endif %}
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

@@ -70,6 +70,11 @@ impl Redirect {
         Self::new(Target::Route(name.to_string(), params))
     }
 
+    /// To a named route without parameters.
+    pub fn to_route(name: &str) -> Self {
+        Self::new(Target::Route(name.to_string(), vec![]))
+    }
+
     /// 301 instead of 302.
     pub fn permanent(mut self) -> Self {
         self.status = StatusCode::MOVED_PERMANENTLY;
