@@ -501,25 +501,70 @@ pub async fn validate_json<T: DeserializeOwned + Validate>(
     app: Option<&Application>,
     input: serde_json::Value,
 ) -> Result<T> {
-    let value = serde_json::from_value::<T>(input.clone())
-        .map_err(|e| deserialize_error(app, &e.to_string(), &input))?;
-    let ctx = Context::new(app, &input);
-    value
-        .validate(&ctx)
-        .await
-        .map_err(|errors| Error::Validation {
-            errors,
-            input: input.clone(),
-        })?;
-    Ok(value)
+    let mut attempt = input.clone();
+    let mut missing = vec![];
+    let value = loop {
+        match serde_json::from_value::<T>(attempt.clone()) {
+            Ok(v) => break v,
+            Err(e) => match (missing_field(&e.to_string()), attempt.as_object_mut()) {
+                (Some(f), Some(obj)) if !missing.contains(&f) && missing.len() < 64 => {
+                    obj.insert(f.clone(), serde_json::Value::String(String::new()));
+                    missing.push(f);
+                }
+                _ => return Err(deserialize_error(app, &e.to_string(), &input, &missing)),
+            },
+        }
+    };
+    finish(app, value, input, &missing).await
 }
 
-fn deserialize_error(app: Option<&Application>, msg: &str, input: &serde_json::Value) -> Error {
+/// Runs the rules, adding `required` errors for fields absent from the input.
+async fn finish<T: Validate>(
+    app: Option<&Application>,
+    value: T,
+    input: serde_json::Value,
+    missing: &[String],
+) -> Result<T> {
+    let ctx = Context::new(app, &input);
+    let mut errors = match value.validate(&ctx).await {
+        Ok(()) => ValidationErrors::new(),
+        Err(e) => e,
+    };
+    for f in missing {
+        if !errors.has(f) {
+            errors.add(f.clone(), ctx.message(&Failure::new("required"), f));
+        }
+    }
+    if errors.is_empty() {
+        Ok(value)
+    } else {
+        Err(Error::Validation { errors, input })
+    }
+}
+
+fn missing_field(msg: &str) -> Option<String> {
+    msg.split("missing field `")
+        .nth(1)
+        .and_then(|r| r.split('`').next())
+        .map(str::to_string)
+}
+
+fn deserialize_error(
+    app: Option<&Application>,
+    msg: &str,
+    input: &serde_json::Value,
+    missing: &[String],
+) -> Error {
     let mut errors = ValidationErrors::new();
     let ctx = Context::new(app, input);
-    if let Some(rest) = msg.split("missing field `").nth(1) {
-        let field = rest.split('`').next().unwrap_or_default();
-        errors.add(field, ctx.message(&Failure::new("required"), field));
+    for f in missing {
+        errors.add(f.clone(), ctx.message(&Failure::new("required"), f));
+    }
+    if let Some(field) = missing_field(msg) {
+        errors.add(
+            field.clone(),
+            ctx.message(&Failure::new("required"), &field),
+        );
     } else {
         errors.add("_body", format!("The given data is malformed: {msg}"));
     }
@@ -586,16 +631,36 @@ where
             map.insert(k.into_owned(), serde_json::Value::String(v.into_owned()));
         }
         let input = serde_json::Value::Object(map);
-        let value: T = serde_urlencoded::from_bytes(raw)
-            .map_err(|e| deserialize_error(app.as_ref(), &e.to_string(), &input))?;
-        let ctx = Context::new(app.as_ref(), &input);
-        value
-            .validate(&ctx)
-            .await
-            .map_err(|errors| Error::Validation {
-                errors,
-                input: input.clone(),
-            })?;
+        let mut raw = raw.to_vec();
+        let mut missing = vec![];
+        let value: T = loop {
+            match serde_urlencoded::from_bytes::<T>(&raw) {
+                Ok(v) => break v,
+                Err(e) => match missing_field(&e.to_string()) {
+                    Some(f) if !missing.contains(&f) && missing.len() < 64 => {
+                        if !raw.is_empty() {
+                            raw.push(b'&');
+                        }
+                        raw.extend(
+                            form_urlencoded::byte_serialize(f.as_bytes())
+                                .collect::<String>()
+                                .into_bytes(),
+                        );
+                        raw.push(b'=');
+                        missing.push(f);
+                    }
+                    _ => {
+                        return Err(deserialize_error(
+                            app.as_ref(),
+                            &e.to_string(),
+                            &input,
+                            &missing,
+                        ));
+                    }
+                },
+            }
+        };
+        let value = finish(app.as_ref(), value, input, &missing).await?;
         Ok(Valid(value))
     }
 }

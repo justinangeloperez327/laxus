@@ -676,7 +676,7 @@ fn number(v: &Value) -> f64 {
 }
 
 /// A page of results plus pagination metadata (serializes like Laravel's paginator).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Paginator<T> {
     pub data: Vec<T>,
     pub total: u64,

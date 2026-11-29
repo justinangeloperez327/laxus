@@ -1,0 +1,24 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Posts · {{ config('app.name') }}{% endblock %}
+
+{% block content %}
+<h1>Posts</h1>
+{% for card in posts.data %}
+<article class="card post">
+    <h2><a href="{{ route('posts.show', post=card.post.id) }}">{{ card.post.title }}</a></h2>
+    <p class="meta">by {{ card.author }} · {{ card.post.created_at }}</p>
+    <p>{{ card.excerpt }}</p>
+</article>
+{% else %}
+<p class="card">No posts yet. {% if auth_id %}<a href="{{ route('posts.create') }}">Write the first one.</a>{% endif %}</p>
+{% endfor %}
+
+{% if posts.last_page > 1 %}
+<nav class="pager">
+    {% if posts.current_page > 1 %}<a href="?page={{ posts.current_page - 1 }}">← Newer</a>{% endif %}
+    <span>Page {{ posts.current_page }} of {{ posts.last_page }}</span>
+    {% if posts.current_page < posts.last_page %}<a href="?page={{ posts.current_page + 1 }}">Older →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

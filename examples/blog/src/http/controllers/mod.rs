@@ -1,3 +1,6 @@
+pub mod admin_controller;
+pub mod api_controller;
 pub mod auth_controller;
+pub mod comment_controller;
 pub mod home_controller;
 pub mod post_controller;

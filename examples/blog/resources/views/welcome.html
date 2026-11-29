@@ -3,11 +3,7 @@
 {% block content %}
 <section class="hero">
     <h1>{{ config('app.name') }}</h1>
-    <p>Your Laxus application is ready.</p>
-    <ul class="links">
-        <li><code>laxus make:model Post -mfsc</code> scaffold a model, migration, factory, seeder and controller</li>
-        <li><code>laxus make:auth</code> add login and registration</li>
-        <li><code>laxus route:list</code> see every route</li>
-    </ul>
+    <p>A small blog built with Laxus: posts, comments, accounts and a JSON API.</p>
+    <p><a class="button" href="{{ route('posts.index') }}">Read the posts</a></p>
 </section>
 {% endblock %}

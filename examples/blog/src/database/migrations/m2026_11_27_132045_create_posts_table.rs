@@ -12,6 +12,12 @@ impl Migration for CreatePostsTable {
         schema
             .create("posts", |t| {
                 t.id();
+                t.foreign_id("user_id")
+                    .constrained("users")
+                    .cascade_on_delete();
+                t.string("title");
+                t.text("body");
+                t.boolean("published").default(false);
                 t.timestamps();
             })
             .await

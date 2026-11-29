@@ -2,20 +2,19 @@ use laxus::prelude::*;
 
 use crate::models::{Post, User};
 
-/// Register in a provider's `boot`: `app.gate().policy(PostPolicy);`
-/// Check with `gate.authorize("update", &user, &post)?`.
+/// Authors manage their own posts.
 pub struct PostPolicy;
 
 impl Policy<User, Post> for PostPolicy {
-    fn view(&self, _user: &User, _post: &Post) -> bool {
-        true
+    fn view(&self, user: &User, post: &Post) -> bool {
+        post.published || user.id == post.user_id
     }
 
-    fn update(&self, _user: &User, _post: &Post) -> bool {
-        false
+    fn update(&self, user: &User, post: &Post) -> bool {
+        user.id == post.user_id
     }
 
-    fn delete(&self, _user: &User, _post: &Post) -> bool {
-        false
+    fn delete(&self, user: &User, post: &Post) -> bool {
+        user.id == post.user_id
     }
 }

@@ -1,0 +1,10 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Admin{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Admin</h1>
+    <p>{{ stats.users }} users · {{ stats.posts }} posts · {{ stats.comments }} comments</p>
+</div>
+{% endblock %}

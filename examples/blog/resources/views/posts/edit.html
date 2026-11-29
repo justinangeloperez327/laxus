@@ -1,0 +1,14 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Edit “{{ post.title }}”{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Edit post</h1>
+    <form method="post" action="{{ route('posts.update', post=post.id) }}">
+        {{ method_field('PUT') }}
+        {% include "posts/_form.html" %}
+        <button type="submit">Save changes</button>
+    </form>
+</div>
+{% endblock %}

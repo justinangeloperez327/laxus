@@ -1,0 +1,10 @@
+{{ csrf_field() }}
+<label for="title">Title</label>
+<input id="title" name="title" value="{{ old('title', post.title if post else '') }}" required>
+{% if error('title') %}<div class="error">{{ error('title') }}</div>{% endif %}
+
+<label for="body">Body</label>
+<textarea id="body" name="body" rows="10" required>{{ old('body', post.body if post else '') }}</textarea>
+{% if error('body') %}<div class="error">{{ error('body') }}</div>{% endif %}
+
+<label class="check"><input type="checkbox" name="published" {% if post and post.published %}checked{% endif %}> Published</label>

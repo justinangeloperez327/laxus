@@ -1,7 +1,8 @@
 use laxus::prelude::*;
 
 use crate::http::requests::auth_requests::{LoginRequest, RegisterRequest};
-use crate::models::User;
+use crate::mail::welcome_mail::WelcomeMail;
+use crate::models::{Post, User};
 
 pub async fn show_login(views: Views) -> Result<Html<String>> {
     views.render("auth.login", context! {})
@@ -27,6 +28,7 @@ pub async fn show_register(views: Views) -> Result<Html<String>> {
 }
 
 pub async fn register(
+    app: Application,
     auth: Auth,
     db: Db,
     Valid(input): Valid<RegisterRequest>,
@@ -42,6 +44,15 @@ pub async fn register(
     )
     .await?;
     auth.login_user(&user)?;
+    app.mail()
+        .queue(
+            &app,
+            &[&user.email],
+            &WelcomeMail {
+                name: user.name.clone(),
+            },
+        )
+        .await?;
     Ok(Redirect::to_route("dashboard").with("status", "Welcome aboard!"))
 }
 
@@ -50,7 +61,12 @@ pub async fn logout(auth: Auth) -> Result<Redirect> {
     Ok(Redirect::to_route("home"))
 }
 
-pub async fn dashboard(auth: Auth, views: Views) -> Result<Html<String>> {
+pub async fn dashboard(db: Db, auth: Auth, views: Views) -> Result<Html<String>> {
     let user: User = auth.user_or_fail().await?;
-    views.render("dashboard", context! { user })
+    let posts = Post::query(&db)
+        .where_("user_id", user.id)
+        .latest()
+        .get()
+        .await?;
+    views.render("dashboard", context! { user, posts })
 }

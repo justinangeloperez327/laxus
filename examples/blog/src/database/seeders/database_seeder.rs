@@ -1,5 +1,6 @@
 use laxus::prelude::*;
 
+use super::post_seeder::PostSeeder;
 use crate::models::User;
 
 pub struct DatabaseSeeder;
@@ -15,6 +16,7 @@ impl Seeder for DatabaseSeeder {
             })
             .create(&db)
             .await?;
-        Ok(())
+        User::factory().count(2).create(&db).await?;
+        PostSeeder.run(app).await
     }
 }

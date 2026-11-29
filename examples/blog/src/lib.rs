@@ -18,6 +18,8 @@ use laxus::AppBuilder;
 pub fn app() -> AppBuilder {
     laxus::Application::builder()
         .provider(providers::AppServiceProvider)
+        .provider(providers::EventServiceProvider)
+        .middleware("admin", http::middleware::ensure_admin::EnsureAdmin)
         .routes(routes::web::routes)
         .api_routes(routes::api::routes)
         .migrations(database::migrations::all())

@@ -16,3 +16,14 @@ input, textarea { width: 100%; padding: .55rem .7rem; border: 1px solid var(--li
 .error { color: #b91c1c; font-size: .875rem; margin-top: .25rem; }
 button, .button { margin-top: 1.25rem; padding: .55rem 1rem; background: var(--accent); color: #fff; border: 0; border-radius: 6px; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
 button.link { background: none; color: var(--accent); padding: 0; margin: 0; }
+.post h2 { margin: 0 0 .25rem; font-size: 1.25rem; }
+.post, .card + .card { margin-bottom: 1rem; }
+.meta { color: var(--muted); font-size: .875rem; }
+.body { white-space: pre-wrap; }
+.actions { display: flex; gap: 1rem; align-items: center; margin-top: 1rem; }
+.actions form, .nav form { display: inline; }
+.comment { border-top: 1px solid var(--line); padding: .75rem 0; }
+.comment p { margin: .25rem 0 0; }
+.pager { display: flex; justify-content: space-between; margin-top: 1rem; }
+label.check { display: flex; gap: .5rem; align-items: center; font-weight: 400; }
+label.check input { width: auto; }

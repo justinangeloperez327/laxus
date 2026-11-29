@@ -12,6 +12,13 @@ impl Migration for CreateCommentsTable {
         schema
             .create("comments", |t| {
                 t.id();
+                t.foreign_id("post_id")
+                    .constrained("posts")
+                    .cascade_on_delete();
+                t.foreign_id("user_id")
+                    .constrained("users")
+                    .cascade_on_delete();
+                t.text("body");
                 t.timestamps();
             })
             .await

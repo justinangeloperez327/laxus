@@ -1,0 +1,41 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}{{ post.title }} · {{ config('app.name') }}{% endblock %}
+
+{% block content %}
+<article class="card">
+    <h1>{{ post.title }}</h1>
+    <p class="meta">by {{ author.name }} · {{ post.created_at }}{% if not post.published %} · <strong>Draft</strong>{% endif %}</p>
+    <div class="body">{{ post.body }}</div>
+    {% if can_edit %}
+    <div class="actions">
+        <a href="{{ route('posts.edit', post=post.id) }}">Edit</a>
+        <form method="post" action="{{ route('posts.destroy', post=post.id) }}">
+            {{ csrf_field() }}{{ method_field('DELETE') }}
+            <button class="link" type="submit">Delete</button>
+        </form>
+    </div>
+    {% endif %}
+</article>
+
+<section>
+    <h2>Comments ({{ comments | length }})</h2>
+    {% for c in comments %}
+    <div class="comment"><strong>{{ c.author }}</strong> <span class="meta">{{ c.created_at }}</span><p>{{ c.body }}</p></div>
+    {% else %}
+    <p class="meta">No comments yet.</p>
+    {% endfor %}
+
+    {% if signed_in %}
+    <form method="post" action="{{ route('posts.comments.store', post=post.id) }}">
+        {{ csrf_field() }}
+        <label for="body">Add a comment</label>
+        <textarea id="body" name="body" rows="3">{{ old('body') }}</textarea>
+        {% if error('body') %}<div class="error">{{ error('body') }}</div>{% endif %}
+        <button type="submit">Post comment</button>
+    </form>
+    {% else %}
+    <p><a href="{{ route('login') }}">Log in</a> to comment.</p>
+    {% endif %}
+</section>
+{% endblock %}

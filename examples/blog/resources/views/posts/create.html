@@ -1,0 +1,13 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}New post{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>New post</h1>
+    <form method="post" action="{{ route('posts.store') }}">
+        {% include "posts/_form.html" %}
+        <button type="submit">Create post</button>
+    </form>
+</div>
+{% endblock %}

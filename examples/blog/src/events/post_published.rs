@@ -1,5 +1,5 @@
-/// Dispatch with `app.dispatch(PostPublished { .. }).await?`.
+/// Dispatched when a post goes live.
 #[derive(Debug, Clone)]
 pub struct PostPublished {
-    pub id: i64,
+    pub post_id: i64,
 }

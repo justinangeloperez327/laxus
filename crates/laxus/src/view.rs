@@ -86,18 +86,18 @@ impl ViewFactory {
         let cfg = config.clone();
         env.add_function("config", move |key: String| -> Value {
             cfg.value(&key)
-                .map(|v| Value::from_serialize(v))
+                .map(Value::from_serialize)
                 .unwrap_or(Value::UNDEFINED)
         });
         env.add_function("csrf_token", |state: &State| -> String {
             state
-                .lookup("csrf_token")
+                .lookup("__csrf_token")
                 .map(|v| v.to_string())
                 .unwrap_or_default()
         });
         env.add_function("csrf_field", |state: &State| -> Value {
             let token = state
-                .lookup("csrf_token")
+                .lookup("__csrf_token")
                 .map(|v| v.to_string())
                 .unwrap_or_default();
             Value::from_safe_string(format!(

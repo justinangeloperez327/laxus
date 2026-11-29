@@ -11,8 +11,7 @@ impl Migration for AddSlugToPostsTable {
     async fn up(&self, schema: &Schema) -> Result<()> {
         schema
             .table("posts", |t| {
-                // t.string("column").nullable();
-                let _ = t;
+                t.string("slug").nullable().unique();
             })
             .await
     }
@@ -20,8 +19,8 @@ impl Migration for AddSlugToPostsTable {
     async fn down(&self, schema: &Schema) -> Result<()> {
         schema
             .table("posts", |t| {
-                // t.drop_column("column");
-                let _ = t;
+                t.drop_index("posts_slug_unique");
+                t.drop_column("slug");
             })
             .await
     }

@@ -4,10 +4,7 @@ use serde_json::json;
 #[tokio::test]
 async fn home_page_loads() {
     let t = TestApp::with_database(blog::app()).await;
-    t.get("/")
-        .await
-        .assert_ok()
-        .assert_see("Your Laxus application is ready.");
+    t.get("/").await.assert_ok().assert_see("Read the posts");
 }
 
 #[tokio::test]

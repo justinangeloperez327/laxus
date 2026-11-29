@@ -6,5 +6,11 @@
 <div class="card">
     <h1>Dashboard</h1>
     <p>You're logged in as <strong>{{ user.name }}</strong> ({{ user.email }}).</p>
+    <h2>Your posts</h2>
+    {% for post in posts %}
+    <p><a href="{{ route('posts.show', post=post.id) }}">{{ post.title }}</a>{% if not post.published %} <span class="meta">(draft)</span>{% endif %}</p>
+    {% else %}
+    <p class="meta">You haven't written anything yet. <a href="{{ route('posts.create') }}">Write a post</a></p>
+    {% endfor %}
 </div>
 {% endblock %}

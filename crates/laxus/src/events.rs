@@ -21,11 +21,13 @@ type BoxFut<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 type ErasedListener =
     Arc<dyn Fn(&(dyn Any + Send + Sync), &Application) -> BoxFut<'static> + Send + Sync>;
 
+type Recorded = (&'static str, Arc<dyn Any + Send + Sync>);
+
 /// Dispatches events to their listeners in registration order.
 #[derive(Default)]
 pub struct EventBus {
     listeners: RwLock<HashMap<TypeId, Vec<ErasedListener>>>,
-    fake: Mutex<Option<Vec<(&'static str, Arc<dyn Any + Send + Sync>)>>>,
+    fake: Mutex<Option<Vec<Recorded>>>,
 }
 
 impl EventBus {

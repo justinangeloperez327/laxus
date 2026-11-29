@@ -289,9 +289,11 @@ impl crate::db::Migration for CreateApiTokensTable {
 type Check<U, R> = Arc<dyn Fn(&U, &R) -> bool + Send + Sync>;
 
 /// Authorization checks keyed by ability name and (user, resource) types.
+type AbilityKey = (String, TypeId, TypeId);
+
 #[derive(Default)]
 pub struct Gate {
-    checks: RwLock<HashMap<(String, TypeId, TypeId), Box<dyn Any + Send + Sync>>>,
+    checks: RwLock<HashMap<AbilityKey, Box<dyn Any + Send + Sync>>>,
 }
 
 impl Gate {
