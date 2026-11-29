@@ -552,6 +552,16 @@ fn build_sessions(app: &Application) -> Result<Option<Arc<SessionManager>>> {
             app.storage_path("framework/sessions"),
         )),
         "database" => Arc::new(DatabaseSessionStore::new(app.db()?)),
+        #[cfg(feature = "redis")]
+        "redis" => Arc::new(crate::redis::RedisSessionStore::new(
+            app.make::<crate::redis::RedisConnection>()?,
+        )),
+        #[cfg(not(feature = "redis"))]
+        "redis" => {
+            return Err(Error::Config(
+                "the redis session driver needs laxus' `redis` feature".into(),
+            ));
+        }
         other => return Err(Error::Config(format!("unknown session driver `{other}`"))),
     };
     Ok(Some(Arc::new(SessionManager {
@@ -590,6 +600,16 @@ fn register_core(app: &Application) -> Result<()> {
         Ok(Arc::new(Encrypter::from_app_key(&key)?))
     });
 
+    #[cfg(feature = "redis")]
+    {
+        let cfg = config.clone();
+        c.singleton::<crate::redis::RedisConnection, _>(move |_| {
+            let url = cfg.string("redis.url", "redis://127.0.0.1:6379");
+            let prefix = cfg.string("redis.prefix", "laxus:");
+            Ok(Arc::new(crate::redis::RedisConnection::new(&url, prefix)?))
+        });
+    }
+
     let cfg = config.clone();
     let cache_dir = app.storage_path("framework/cache");
     c.singleton::<Cache, _>(move |c| {
@@ -599,6 +619,16 @@ fn register_core(app: &Application) -> Result<()> {
             "database" => Arc::new(DatabaseStore::new(
                 c.make::<DatabaseManager>()?.default_connection()?,
             )),
+            #[cfg(feature = "redis")]
+            "redis" => Arc::new(crate::redis::RedisStore::new(
+                c.make::<crate::redis::RedisConnection>()?,
+            )),
+            #[cfg(not(feature = "redis"))]
+            "redis" => {
+                return Err(Error::Config(
+                    "the redis cache store needs laxus' `redis` feature".into(),
+                ));
+            }
             other => return Err(Error::Config(format!("unknown cache store `{other}`"))),
         };
         Ok(Arc::new(Cache::new(store, cfg.string("cache.prefix", ""))))
@@ -615,6 +645,17 @@ fn register_core(app: &Application) -> Result<()> {
             "database" => Arc::new(DatabaseDriver::new(
                 c.make::<DatabaseManager>()?.default_connection()?,
             )),
+            #[cfg(feature = "redis")]
+            "redis" => Arc::new(crate::redis::RedisQueueDriver::new(
+                c.make::<crate::redis::RedisConnection>()?,
+                cfg.int("queue.retry_after", 90).max(1) as u64,
+            )),
+            #[cfg(not(feature = "redis"))]
+            "redis" => {
+                return Err(Error::Config(
+                    "the redis queue driver needs laxus' `redis` feature".into(),
+                ));
+            }
             other => return Err(Error::Config(format!("unknown queue driver `{other}`"))),
         };
         let q = Queue::new(driver);

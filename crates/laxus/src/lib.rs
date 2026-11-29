@@ -29,6 +29,8 @@ pub mod http;
 mod logging;
 pub mod mail;
 pub mod queue;
+#[cfg(feature = "redis")]
+pub mod redis;
 pub mod schedule;
 pub mod session;
 pub mod storage;

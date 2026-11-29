@@ -1,0 +1,4 @@
+# Used when cache.default, session.driver or queue.default is "redis"
+# (enable laxus' `redis` feature in Cargo.toml).
+url = "${REDIS_URL:redis://127.0.0.1:6379}"
+prefix = "{{app_name}}:"

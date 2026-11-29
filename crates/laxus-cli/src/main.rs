@@ -57,6 +57,10 @@ const SKELETON: &[(&str, &str)] = &[
         include_str!("../templates/skeleton/config/mail.toml"),
     ),
     (
+        "config/redis.toml",
+        include_str!("../templates/skeleton/config/redis.toml"),
+    ),
+    (
         "config/queue.toml",
         include_str!("../templates/skeleton/config/queue.toml"),
     ),

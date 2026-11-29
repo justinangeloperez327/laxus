@@ -1,4 +1,4 @@
-# file | memory | database | none
+# file | memory | database | redis | none
 driver = "${SESSION_DRIVER:file}"
 # Minutes
 lifetime = 120

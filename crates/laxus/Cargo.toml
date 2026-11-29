@@ -13,6 +13,7 @@ sqlite = ["sqlx/sqlite"]
 postgres = ["sqlx/postgres"]
 mysql = ["sqlx/mysql"]
 smtp = ["dep:lettre"]
+redis = ["dep:redis"]
 
 [dependencies]
 laxus-macros.workspace = true
@@ -39,6 +40,7 @@ sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "macros"] }
 thiserror = "2"
 regex = "1"
+redis = { version = "0.32", optional = true, default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
 futures = "0.3"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"

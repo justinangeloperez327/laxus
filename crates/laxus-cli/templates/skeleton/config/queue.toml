@@ -1,2 +1,2 @@
-# sync | memory | database
+# sync | memory | database | redis
 default = "${QUEUE_CONNECTION:sync}"
