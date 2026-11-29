@@ -53,6 +53,7 @@ Built-in route middleware:
 | `guest` | redirects logged-in users to `auth.home` |
 | `throttle:<max>,<minutes>` | fixed-window rate limit per IP and path (`api` uses `throttle:60,1`) |
 | `signed` | requires a valid `signature` from `signed_route` |
+| `verified` | requires a verified email (`email_verified_at`); redirects to `verification.notice` |
 
 Global middleware (always on): request IDs, tracing, maintenance mode,
 sessions, error rendering, body-size limit, method spoofing, optional CORS.

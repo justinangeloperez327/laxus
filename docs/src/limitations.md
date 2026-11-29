@@ -1,24 +1,24 @@
 # Limitations and roadmap
 
-Laxus 0.1 is young. What works is tested (see the workspace test suite and
-`examples/blog`), but these gaps are known:
+Laxus 0.1 is young. What's documented is tested: the framework and the
+`examples/blog` app run their suites on SQLite, PostgreSQL 16 and MariaDB
+10.11, the Redis drivers against a real Redis, and SMTP against a local SMTP
+server. These gaps are known:
 
-- **Databases:** SQLite and PostgreSQL are tested in CI. MySQL compiles but
-  hasn't been run against a server yet. Column types are limited to what
-  sqlx's `Any` driver decodes (dates as text, decimals as doubles).
+- **Types:** column types are limited to what sqlx's `Any` driver decodes, so
+  dates are text, decimals are doubles and SQLite/MySQL booleans are integers.
 - **ORM:** relations are explicit method calls (`has_many`, `belongs_to`, …);
   eager loading returns tuples instead of filling fields. Columns are strings,
   not a typed DSL.
-- **Validation:** form input is URL-encoded only; no multipart uploads or
-  array fields (`tags[]`).
-- **Drivers:** no Redis for cache, queue or sessions; no S3 disk; rate limiting
-  is per process; queued event listeners must dispatch a job themselves.
-- **Mail:** SMTP is behind the `smtp` feature and untested against a real server.
-- **Auth:** no password reset or email verification scaffolding yet; hashing is
-  Argon2id only.
-- **Dev loop:** reload is `cargo watch` restart, not hot patching.
-- Not yet published to crates.io; depend on the git repository.
+- **Validation:** nested form keys (`address[city]`) aren't parsed; rules on
+  `Vec` fields check the count, not each item.
+- **Drivers:** no S3 disk; the rate limiter is per process; queued event
+  listeners must dispatch a job themselves.
+- **Mail:** SMTP STARTTLS and authentication aren't exercised by the tests
+  (the test server is plain SMTP).
+- **Auth:** hashing is Argon2id only; no two-factor authentication.
+- **Dev loop:** reload is a `cargo watch` restart, not hot patching.
+- Not published to crates.io yet; depend on the git repository.
 
-Planned next: password reset and email verification, Redis drivers, S3
-storage, multipart uploads, notifications, WebSockets and broadcasting, API
-resources, OpenAPI generation from routes and `Validate` structs.
+Planned next: S3 storage, notifications, WebSockets and broadcasting, API
+resources, and OpenAPI generation from routes and `Validate` structs.

@@ -1,7 +1,9 @@
 # Authentication and authorization
 
-`laxus make:auth` scaffolds login, registration, a dashboard and logout, with
-a test. Underneath it's the `Auth` extractor:
+`laxus make:auth` scaffolds login, registration, logout, forgot/reset
+password and email verification, with views, mails and tests. Its routes
+live in `src/routes/auth.rs`. Running it on an existing project only adds
+what's missing. Underneath it's the `Auth` extractor:
 
 ```rust,ignore
 impl Authenticatable for User {
@@ -37,6 +39,34 @@ let token = laxus::auth::ApiTokens::create(&db, user.id, "cli").await?;   // "id
 
 Clients send `Authorization: Bearer <token>`. The `auth` middleware accepts
 either a session or a token. Tokens are stored as SHA-256 hashes.
+
+## Password reset
+
+Needs the `password_reset_tokens` table (added by `make:auth`). Tokens are
+random, stored as SHA-256 hashes, single use, and expire after
+`auth.passwords.expire` minutes.
+
+```rust,ignore
+use laxus::auth::PasswordBroker;
+
+let token = PasswordBroker::create_token(&db, &user.email).await?;   // email it in a link
+let ok = PasswordBroker::reset(&app, &email, &token, &new_password).await?;
+```
+
+## Email verification
+
+Users need an `email_verified_at` column. Links are signed URLs to the
+`verification.verify` route that expire after `auth.verification.expire`
+minutes:
+
+```rust,ignore
+use laxus::auth::{verification_url, mark_email_verified, email_hash};
+
+let url = verification_url(&app, user.id, &user.email)?;
+mark_email_verified(&app, user.id).await?;
+```
+
+Add the `verified` middleware to routes that need a confirmed address.
 
 ## Gates and policies
 

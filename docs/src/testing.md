@@ -25,7 +25,8 @@ async fn creating_a_post() {
 sync queue, array mailer, CSRF off) and keeps a cookie jar between requests.
 
 - Requests: `get`, `get_json`, `post`, `put`, `patch`, `delete` (forms),
-  `post_json`, `put_json`, `patch_json`, `delete_json`, `send(request)`.
+  `post_json`, `put_json`, `patch_json`, `delete_json`,
+  `post_multipart(uri, fields, files)`, `send(request)`.
 - Response assertions: `assert_status`, `assert_ok`, `assert_created`,
   `assert_no_content`, `assert_not_found`, `assert_unauthorized`,
   `assert_forbidden`, `assert_unprocessable`, `assert_redirect`, `assert_see`,
@@ -41,3 +42,4 @@ sync queue, array mailer, CSRF off) and keeps a cookie jar between requests.
 To run against a real database, set `LAXUS_TEST_DATABASE_URL` (for example
 `postgres://user:pass@localhost/app_test`), enable the driver feature, and use
 `--test-threads=1`. Each `with_database` drops and recreates the tables.
+The framework's own Redis tests use `LAXUS_TEST_REDIS_URL`.

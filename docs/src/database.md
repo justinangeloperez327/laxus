@@ -4,7 +4,7 @@ Connections come from `config/database.toml`. URLs use sqlx's format:
 `sqlite:database/database.sqlite?mode=rwc`, `sqlite::memory:`,
 `postgres://user:pass@host/db`, `mysql://user:pass@host/db`. Enable the
 `postgres` or `mysql` feature of `laxus` for those drivers (SQLite is on by
-default).
+default). The test suite runs on SQLite, PostgreSQL 16 and MariaDB 10.11.
 
 ```rust,ignore
 let db = app.db()?;                  // default connection (or the `Db` extractor)

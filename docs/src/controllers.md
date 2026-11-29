@@ -68,13 +68,39 @@ Rules: `required`, `email`, `url`, `min = n`, `max = n` (characters, numeric
 value or item count), `numeric`, `integer`, `alpha`, `alpha_num`,
 `alpha_dash`, `in_list = "a,b"`, `not_in = "a,b"`, `regex = "..."`,
 `confirmed`, `same = "other"`, `accepted`, `date`, `unique = "table,column"`,
-`exists = "table,column"` and `custom = path::to_fn` (a
+`exists = "table,column"`, `file`, `image`, `mimes = "png,jpg"`,
+`mimetypes = "image/*,application/pdf"` and `custom = path::to_fn` (a
 `fn(&T) -> Result<(), String>`). Fields without `required` are only checked
-when present.
+when present. For files, `min`/`max` are kilobytes.
 
 Override messages in `lang/en/validation.toml`, for example
 `required = "Please fill in :attribute."` or
 `attributes.email = "email address"`.
 
-Form fields arrive as strings. Use `String`/`Option<String>` for form inputs
-(checkboxes are `Option<String>`) and typed fields for JSON.
+`Valid<T>` reads JSON, URL-encoded forms, `multipart/form-data` and (for GET)
+the query string. In forms, `Vec<T>` fields take repeated keys or `name[]`,
+empty optional fields become `None`, and checkboxes are `Option<String>`.
+
+## File uploads
+
+```rust,ignore
+#[derive(Deserialize, Validate)]
+pub struct UpdateProfile {
+    #[validate(max = 80)]
+    pub name: Option<String>,
+    #[validate(required, image, mimes = "png,jpg", max = 2048)]
+    pub avatar: UploadedFile,
+    #[validate(max = 5)]
+    pub attachments: Vec<UploadedFile>,      // <input type="file" name="attachments[]" multiple>
+}
+
+pub async fn update(app: Application, Valid(input): Valid<UpdateProfile>) -> Result<String> {
+    let disk = app.storage().disk("public")?;
+    let path = input.avatar.store(&*disk, "avatars").await?;   // random name, keeps the extension
+    Ok(disk.url(&path))
+}
+```
+
+`UploadedFile` has `file_name`, `content_type` (both client-supplied, so
+untrusted), `data`, `size()`, `extension()`, `is_image()`, `store()` and
+`store_as()`. The request size limit is `app.max_body_size`.

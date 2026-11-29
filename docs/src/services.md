@@ -11,7 +11,8 @@ cache.forget("key").await?;
 ```
 
 Stores: `memory`, `file` (`storage/framework/cache`), `database`
-(`laxus make:cache-table`). `laxus cache:clear` flushes.
+(`laxus make:cache-table`) and `redis` (feature `redis`; flushing only
+removes keys under `redis.prefix`). `laxus cache:clear` flushes.
 
 ## Events
 
@@ -50,7 +51,9 @@ app.queue().dispatch_later(&app, job, Duration::from_secs(60)).await?;
 ```
 
 Drivers: `sync` (runs immediately), `memory`, `database`
-(`laxus make:queue-table`; failed jobs go to `failed_jobs`). Run workers with
+(`laxus make:queue-table`; failed jobs go to `failed_jobs`) and `redis`
+(feature `redis`). With `database` and `redis`, a job whose worker dies is
+retried after `queue.retry_after` seconds. Run workers with
 `laxus queue:work [--queue name] [--stop-when-empty] [--once]`.
 
 ## Scheduling

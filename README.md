@@ -47,12 +47,12 @@ pub struct StorePost {
 | Area | Highlights |
 |---|---|
 | HTTP | named routes, groups, resource routes, route model binding, method spoofing, `throttle`/`signed`/`auth`/`guest`/`csrf` middleware, JSON or HTML errors |
-| Database | query builder, transactions, schema builder, migrations, seeders; SQLite, PostgreSQL, MySQL |
+| Database | query builder, transactions, schema builder, migrations, seeders; SQLite, PostgreSQL, MySQL/MariaDB |
 | ORM | `#[derive(Model)]`, timestamps, soft deletes, scopes, relations, eager loading, pagination, factories |
-| Validation | `#[derive(Validate)]` with 20+ rules including `unique`/`exists`; redirect-back or 422 JSON |
+| Validation | `#[derive(Validate)]` with 25+ rules including `unique`/`exists` and file rules; forms, JSON, multipart uploads, array fields |
 | Views | Jinja templates with `route()`, `csrf_field()`, `old()`, `error()`, `session()` |
-| Auth | sessions, Argon2 hashing, API tokens, gates and policies, `make:auth` scaffolding |
-| Services | cache, events, queues with retries, cron scheduler, mail, storage disks, encryption, signed URLs |
+| Auth | sessions, Argon2 hashing, API tokens, gates and policies, password reset, email verification, `make:auth` scaffolding |
+| Services | cache, sessions and queues on memory/file/database/Redis, events, cron scheduler, mail (log/SMTP), storage disks, encryption, signed URLs |
 | Tooling | `laxus` CLI with 20 generators, `TestApp` HTTP testing with fakes |
 
 ## Repository
@@ -65,8 +65,11 @@ pub struct StorePost {
 - `docs/`: the guide (an mdBook: `mdbook serve docs`)
 
 ```bash
-cargo test --workspace                        # SQLite
+cargo test --workspace                                              # SQLite
 LAXUS_TEST_DATABASE_URL=postgres://… cargo test -p laxus --features postgres --test framework -- --test-threads=1
+LAXUS_TEST_DATABASE_URL=mysql://…    cargo test -p laxus --features mysql --test framework -- --test-threads=1
+LAXUS_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test -p laxus --features redis --test redis
+cargo test -p laxus --features smtp --test smtp
 ```
 
 Status: 0.1, not yet on crates.io. See [docs/src/limitations.md](docs/src/limitations.md)

@@ -38,10 +38,15 @@ and the generated example apps.
   SQLite `BOOLEAN`, so the schema builder stores dates as text, decimals as
   doubles and SQLite/MySQL booleans as integers.
 
-**Not done yet** (tracked in `docs/src/limitations.md`): MySQL tested against a
-real server, Redis drivers, S3 disk, multipart uploads, password reset and
-email verification scaffolding, bcrypt, queued listeners, benchmarks, and the
-crates.io release.
+**Added after the first release pass:** MySQL/MariaDB verified (and the
+test-database override fixed, which exposed and fixed two Postgres bugs),
+Redis cache/session/queue drivers, multipart uploads and array form fields,
+password reset and email verification (framework + `make:auth`), and an SMTP
+transport test.
+
+**Not done yet** (tracked in `docs/src/limitations.md`): S3 disk, nested form
+keys, per-item validation for arrays, bcrypt, queued listeners, benchmarks,
+and the crates.io release.
 
 ---
 

@@ -2,7 +2,7 @@
 
 ## Sessions
 
-Configure in `config/session.toml` (`file`, `memory`, `database` or `none`).
+Configure in `config/session.toml` (`file`, `memory`, `database`, `redis` or `none`).
 The cookie carries only a signed session id. For the database driver run
 `laxus make:session-table`.
 
