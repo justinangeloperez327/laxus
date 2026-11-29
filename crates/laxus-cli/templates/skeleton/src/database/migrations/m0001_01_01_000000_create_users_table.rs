@@ -15,6 +15,7 @@ impl Migration for CreateUsersTable {
                 t.string("name");
                 t.string("email").unique();
                 t.string("password");
+                t.timestamp("email_verified_at").nullable();
                 t.remember_token();
                 t.timestamps();
             })

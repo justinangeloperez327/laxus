@@ -1,0 +1,14 @@
+{% extends "layouts/app.html" %}
+
+{% block title %}Verify your email{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Verify your email address</h1>
+    <p>We sent a verification link to <strong>{{ user.email }}</strong>. Click it to finish setting up your account.</p>
+    <form method="post" action="{{ route('verification.send') }}">
+        {{ csrf_field() }}
+        <button type="submit">Resend verification email</button>
+    </form>
+</div>
+{% endblock %}

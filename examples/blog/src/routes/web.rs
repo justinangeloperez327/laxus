@@ -1,21 +1,15 @@
 use laxus::prelude::*;
 
 use crate::http::controllers::{
-    admin_controller, auth_controller, comment_controller, home_controller, post_controller,
+    admin_controller, comment_controller, home_controller, post_controller,
 };
 
 /// Web routes: sessions, cookies and CSRF protection (the `web` middleware group).
 pub fn routes(r: &mut Router) {
     r.get("/", home_controller::index).name("home");
 
-    r.middleware(["guest"]).group(|r| {
-        r.get("/login", auth_controller::show_login).name("login");
-        r.post("/login", auth_controller::login)
-            .middleware(["throttle:10,1"]);
-        r.get("/register", auth_controller::show_register)
-            .name("register");
-        r.post("/register", auth_controller::register);
-    });
+    // Login, registration, password reset, email verification, dashboard.
+    crate::routes::auth::routes(r);
 
     // Public: list and read posts.
     r.resource(
@@ -25,10 +19,7 @@ pub fn routes(r: &mut Router) {
             .show(post_controller::show),
     );
 
-    r.middleware(["auth"]).group(|r| {
-        r.get("/dashboard", auth_controller::dashboard)
-            .name("dashboard");
-        r.post("/logout", auth_controller::logout).name("logout");
+    r.middleware(["auth", "verified"]).group(|r| {
         r.resource(
             "posts",
             Resource::new()

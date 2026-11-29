@@ -360,6 +360,193 @@ pub trait Policy<U, R>: Send + Sync {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Password reset
+// ---------------------------------------------------------------------------
+
+/// Password-reset tokens stored (hashed) in `password_reset_tokens`.
+pub struct PasswordBroker;
+
+impl PasswordBroker {
+    fn now() -> i64 {
+        chrono::Utc::now().timestamp()
+    }
+
+    /// Creates a reset token for `email` (replacing any previous one) and returns
+    /// the plain token to put in the link.
+    pub async fn create_token(db: &Db, email: &str) -> Result<String> {
+        let token = random_token(32);
+        db.table("password_reset_tokens")
+            .where_("email", email)
+            .delete()
+            .await?;
+        db.table("password_reset_tokens")
+            .insert([
+                ("email", Value::from(email)),
+                ("token", sha256_hex(&token).into()),
+                ("created_at", Value::from(Self::now())),
+            ])
+            .await?;
+        Ok(token)
+    }
+
+    /// Whether `token` is valid for `email` and younger than `expire_minutes`.
+    pub async fn token_valid(
+        db: &Db,
+        email: &str,
+        token: &str,
+        expire_minutes: i64,
+    ) -> Result<bool> {
+        let Some(row) = db
+            .table("password_reset_tokens")
+            .where_("email", email)
+            .first()
+            .await?
+        else {
+            return Ok(false);
+        };
+        let stored: String = row.get("token")?;
+        let created: i64 = row.get("created_at")?;
+        let fresh = Self::now() - created <= expire_minutes * 60;
+        Ok(
+            fresh
+                && crate::crypt::constant_time_eq(stored.as_bytes(), sha256_hex(token).as_bytes()),
+        )
+    }
+
+    pub async fn delete_token(db: &Db, email: &str) -> Result<()> {
+        db.table("password_reset_tokens")
+            .where_("email", email)
+            .delete()
+            .await
+            .map(|_| ())
+    }
+
+    /// Verifies the token, sets the new password hash on `users.password`
+    /// (or `auth.users_table`) and deletes the token. Returns `false` for a bad token.
+    pub async fn reset(
+        app: &Application,
+        email: &str,
+        token: &str,
+        new_password: &str,
+    ) -> Result<bool> {
+        let db = app.db()?;
+        let expire = app.config().int("auth.passwords.expire", 60);
+        if !Self::token_valid(&db, email, token, expire).await? {
+            return Ok(false);
+        }
+        let table = app.config().string("auth.users_table", "users");
+        let updated = db
+            .table(&table)
+            .where_("email", email)
+            .update([("password", Hash::make(new_password)?)])
+            .await?;
+        Self::delete_token(&db, email).await?;
+        Ok(updated > 0)
+    }
+}
+
+/// Migration for [`PasswordBroker`].
+pub struct CreatePasswordResetTokensTable;
+
+#[async_trait]
+impl crate::db::Migration for CreatePasswordResetTokensTable {
+    fn name(&self) -> &str {
+        "0000_00_00_000005_create_password_reset_tokens_table"
+    }
+    async fn up(&self, schema: &Schema) -> Result<()> {
+        schema
+            .create("password_reset_tokens", |t| {
+                t.string("email").primary();
+                t.string_len("token", 64);
+                t.big_integer("created_at");
+            })
+            .await
+    }
+    async fn down(&self, schema: &Schema) -> Result<()> {
+        schema.drop_if_exists("password_reset_tokens").await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Email verification
+// ---------------------------------------------------------------------------
+
+/// Hash put in verification links so they're tied to the address.
+pub fn email_hash(email: &str) -> String {
+    sha256_hex(&email.trim().to_lowercase())
+}
+
+/// Signed link to the `verification.verify` route (`/email/verify/{id}/{hash}`),
+/// valid for `auth.verification.expire` minutes (default 60).
+pub fn verification_url(app: &Application, user_id: i64, email: &str) -> Result<String> {
+    let minutes = app.config().int("auth.verification.expire", 60).max(1) as u64;
+    app.signed_route(
+        "verification.verify",
+        &[("id", user_id.to_string()), ("hash", email_hash(email))],
+        Some(std::time::Duration::from_secs(minutes * 60)),
+    )
+}
+
+/// Marks a user's email as verified (sets `email_verified_at`).
+pub async fn mark_email_verified(app: &Application, user_id: i64) -> Result<()> {
+    let table = app.config().string("auth.users_table", "users");
+    app.db()?
+        .table(&table)
+        .where_("id", user_id)
+        .update([("email_verified_at", crate::db::orm::now_string())])
+        .await
+        .map(|_| ())
+}
+
+/// Whether the user's `email_verified_at` is set.
+pub async fn email_verified(app: &Application, user_id: i64) -> Result<bool> {
+    let table = app.config().string("auth.users_table", "users");
+    let v = app
+        .db()?
+        .table(&table)
+        .where_("id", user_id)
+        .value("email_verified_at")
+        .await?;
+    Ok(v.is_some_and(|v| !v.is_null()))
+}
+
+/// `verified` middleware: logged-in users must have verified their email.
+/// Web requests go to the `verification.notice` route; API requests get 403.
+pub struct EnsureEmailIsVerified;
+
+#[async_trait]
+impl Middleware for EnsureEmailIsVerified {
+    async fn handle(&self, req: Request, next: Next) -> Response {
+        let Some(app) = req.extensions().get::<Application>().cloned() else {
+            return Error::Unauthenticated.into_response();
+        };
+        let id = req
+            .extensions()
+            .get::<AuthenticatedId>()
+            .map(|a| a.0)
+            .or_else(|| {
+                req.extensions()
+                    .get::<Session>()
+                    .and_then(|s| s.get::<i64>(SESSION_KEY))
+            });
+        let Some(id) = id else {
+            return Error::Unauthenticated.into_response();
+        };
+        match email_verified(&app, id).await {
+            Ok(true) => next.run(req).await,
+            Ok(false) => {
+                let json = crate::http::wants_json(req.headers(), req.uri().path());
+                match app.route_url("verification.notice", &[]) {
+                    Ok(url) if !json => axum::response::Redirect::to(&url).into_response(),
+                    _ => Error::http(403, "Your email address is not verified.").into_response(),
+                }
+            }
+            Err(e) => e.into_response(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

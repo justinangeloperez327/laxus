@@ -2,3 +2,11 @@
 login_path = "/login"
 # Where logged-in users go after login (and from guest-only pages).
 home = "/dashboard"
+
+[passwords]
+# Minutes a password reset link stays valid.
+expire = 60
+
+[verification]
+# Minutes an email verification link stays valid.
+expire = 60

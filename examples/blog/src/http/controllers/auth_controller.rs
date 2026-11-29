@@ -53,6 +53,7 @@ pub async fn register(
             },
         )
         .await?;
+    super::verification_controller::send_verification(&app, &user).await?;
     Ok(Redirect::to_route("dashboard").with("status", "Welcome aboard!"))
 }
 

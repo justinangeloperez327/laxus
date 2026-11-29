@@ -8,6 +8,7 @@ impl Factory for User {
             name: f.name(),
             email: f.email(),
             password: Hash::make("password").expect("hash"),
+            email_verified_at: Some(laxus::db::orm::now_string()),
             ..Default::default()
         }
     }

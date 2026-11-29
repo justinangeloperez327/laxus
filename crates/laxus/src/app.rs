@@ -767,6 +767,7 @@ fn register_core(app: &Application) -> Result<()> {
     m.register("guest", Arc::new(RedirectIfAuthenticated));
     m.register("throttle", Arc::new(Throttle::default()));
     m.register("signed", Arc::new(ValidateSignature));
+    m.register("verified", Arc::new(crate::auth::EnsureEmailIsVerified));
     m.group("web", vec!["csrf".into()]);
     m.group("api", vec!["throttle:60,1".into()]);
     Ok(())

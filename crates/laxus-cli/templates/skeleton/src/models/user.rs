@@ -8,6 +8,7 @@ pub struct User {
     pub email: String,
     #[serde(skip_serializing)]
     pub password: String,
+    pub email_verified_at: Option<String>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
 }
