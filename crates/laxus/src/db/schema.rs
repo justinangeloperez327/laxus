@@ -561,10 +561,10 @@ impl Schema {
                 "SELECT name AS name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
             }
             Driver::Postgres => {
-                "SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema()"
+                "SELECT CAST(tablename AS TEXT) AS name FROM pg_tables WHERE schemaname = current_schema()"
             }
             Driver::MySql => {
-                "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE()"
+                "SELECT CAST(table_name AS CHAR) AS name FROM information_schema.tables WHERE table_schema = DATABASE()"
             }
         };
         let rows = self.db.select(sql, vec![]).await?;
@@ -579,11 +579,11 @@ impl Schema {
         let (sql, b) = match self.db.driver() {
             Driver::Sqlite => ("SELECT name AS name FROM pragma_table_info(?)".to_string(), vec![Value::from(table)]),
             Driver::Postgres => (
-                "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?".into(),
+                "SELECT CAST(column_name AS TEXT) AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?".into(),
                 vec![Value::from(table)],
             ),
             Driver::MySql => (
-                "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?".into(),
+                "SELECT CAST(column_name AS CHAR) AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?".into(),
                 vec![Value::from(table)],
             ),
         };

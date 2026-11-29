@@ -535,6 +535,7 @@ async fn query_builder_and_orm() {
 async fn migrator_status_rollback_and_fresh() {
     let dir = base_dir();
     let t = TestApp::new(builder(&dir)).await;
+    t.db().schema().drop_all_tables().await.unwrap(); // a real test database may hold tables
     let m = t.app().migrator().unwrap();
     assert_eq!(m.status().await.unwrap()[0].batch, None);
     assert_eq!(m.run().await.unwrap().len(), 1);

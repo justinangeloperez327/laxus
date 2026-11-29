@@ -233,7 +233,7 @@ impl QueueDriver for DatabaseDriver {
     async fn delete(&self, job: &Reserved) -> Result<()> {
         self.db
             .table("jobs")
-            .where_("id", job.id.as_str())
+            .where_("id", job_id(job)?)
             .delete()
             .await
             .map(|_| ())
@@ -241,7 +241,7 @@ impl QueueDriver for DatabaseDriver {
     async fn release(&self, job: &Reserved, delay: Duration) -> Result<()> {
         self.db
             .table("jobs")
-            .where_("id", job.id.as_str())
+            .where_("id", job_id(job)?)
             .update([
                 ("reserved_at", Value::Null),
                 ("attempts", Value::from(job.payload.attempts)),
@@ -266,6 +266,12 @@ impl QueueDriver for DatabaseDriver {
     async fn size(&self, queue: &str) -> Result<u64> {
         Ok(self.db.table("jobs").where_("queue", queue).count().await? as u64)
     }
+}
+
+fn job_id(job: &Reserved) -> Result<i64> {
+    job.id
+        .parse()
+        .map_err(|_| Error::msg(format!("invalid job id `{}`", job.id)))
 }
 
 /// Migration for the database queue driver.

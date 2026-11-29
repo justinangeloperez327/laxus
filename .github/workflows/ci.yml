@@ -48,6 +48,28 @@ jobs:
       - run: cargo test -p laxus --features postgres --test framework -- --test-threads=1
       - run: cargo test -p blog --features laxus/postgres -- --test-threads=1
 
+  test-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_USER: laxus
+          MARIADB_PASSWORD: laxus
+          MARIADB_DATABASE: laxus_test
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      LAXUS_TEST_DATABASE_URL: mysql://laxus:laxus@127.0.0.1:3306/laxus_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p laxus --features mysql --test framework -- --test-threads=1
+      - run: cargo test -p blog --features laxus/mysql -- --test-threads=1
+
   docs:
     runs-on: ubuntu-latest
     steps:

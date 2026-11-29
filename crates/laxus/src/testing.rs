@@ -22,6 +22,12 @@ use crate::app::{AppBuilder, Application};
 use crate::db::{Db, Value};
 use crate::session::SessionMap;
 
+fn test_database_url() -> Option<String> {
+    std::env::var("LAXUS_TEST_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+}
+
 /// An application under test with a cookie jar.
 pub struct TestApp {
     app: Application,
@@ -31,12 +37,15 @@ pub struct TestApp {
 
 impl TestApp {
     /// Builds the app with [`AppBuilder::testing`] settings.
+    ///
+    /// Set `LAXUS_TEST_DATABASE_URL` to run against a real database server
+    /// instead of in-memory SQLite (run such tests with `--test-threads=1`).
     pub async fn new(builder: AppBuilder) -> Self {
-        let app = builder
-            .testing()
-            .build()
-            .await
-            .expect("failed to build application");
+        let mut builder = builder.testing();
+        if let Some(url) = test_database_url() {
+            builder = builder.set("database.connections.testing.url", url);
+        }
+        let app = builder.build().await.expect("failed to build application");
         let router = app.http();
         Self {
             app,
@@ -45,15 +54,16 @@ impl TestApp {
         }
     }
 
-    /// Like [`TestApp::new`] and runs all migrations on a fresh in-memory database.
+    /// Like [`TestApp::new`] and runs all migrations on a fresh database
+    /// (dropping existing tables first when `LAXUS_TEST_DATABASE_URL` is set).
     pub async fn with_database(builder: AppBuilder) -> Self {
         let t = Self::new(builder).await;
-        t.app
-            .migrator()
-            .expect("database")
-            .run()
-            .await
-            .expect("migrations failed");
+        let migrator = t.app.migrator().expect("database");
+        if test_database_url().is_some() {
+            migrator.fresh().await.expect("migrations failed");
+        } else {
+            migrator.run().await.expect("migrations failed");
+        }
         t
     }
 
