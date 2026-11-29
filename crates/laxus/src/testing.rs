@@ -154,6 +154,43 @@ impl TestApp {
         self.send(req).await
     }
 
+    /// `multipart/form-data` POST with text fields and files `(field, file name, content type, bytes)`.
+    pub async fn post_multipart(
+        &self,
+        uri: &str,
+        fields: &[(&str, &str)],
+        files: &[(&str, &str, &str, &[u8])],
+    ) -> TestResponse {
+        let boundary = "laxus-test-boundary-7MA4YWxkTrZu0gW";
+        let mut body: Vec<u8> = vec![];
+        for (k, v) in fields {
+            body.extend(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        for (k, name, ct, data) in files {
+            body.extend(
+                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{name}\"\r\nContent-Type: {ct}\r\n\r\n")
+                    .as_bytes(),
+            );
+            body.extend_from_slice(data);
+            body.extend(b"\r\n");
+        }
+        body.extend(format!("--{boundary}--\r\n").as_bytes());
+        let req = Self::request("POST", uri)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header(header::ACCEPT, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        self.send(req).await
+    }
+
     /// Form POST (with `Referer: http://localhost/previous`).
     pub async fn post(&self, uri: &str, fields: &[(&str, &str)]) -> TestResponse {
         self.form("POST", uri, fields).await

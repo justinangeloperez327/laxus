@@ -115,6 +115,11 @@ fn default_message(rule: &str) -> &'static str {
         "max.string" => "The :attribute field must not be greater than :max characters.",
         "max.numeric" => "The :attribute field must not be greater than :max.",
         "max.array" => "The :attribute field must not have more than :max items.",
+        "min.file" => "The :attribute field must be at least :min kilobytes.",
+        "max.file" => "The :attribute field must not be greater than :max kilobytes.",
+        "file" => "The :attribute field must be a file.",
+        "image" => "The :attribute field must be an image.",
+        "mimes" | "mimetypes" => "The :attribute field must be a file of type: :values.",
         "numeric" => "The :attribute field must be a number.",
         "integer" => "The :attribute field must be an integer.",
         "alpha" => "The :attribute field must only contain letters.",
@@ -140,6 +145,7 @@ pub enum Kind {
     Numeric,
     Array,
     Bool,
+    File,
 }
 
 /// Field types that rules can inspect.
@@ -149,6 +155,10 @@ pub trait RuleValue {
     fn text(&self) -> Option<String>;
     fn size(&self) -> f64;
     fn db_value(&self) -> DbValue;
+    /// The uploaded file, for file rules.
+    fn file(&self) -> Option<&crate::http::UploadedFile> {
+        None
+    }
 }
 
 impl RuleValue for String {
@@ -234,6 +244,31 @@ impl<T: RuleValue> RuleValue for Option<T> {
     fn db_value(&self) -> DbValue {
         self.as_ref().map(|v| v.db_value()).unwrap_or(DbValue::Null)
     }
+    fn file(&self) -> Option<&crate::http::UploadedFile> {
+        self.as_ref().and_then(|v| v.file())
+    }
+}
+
+impl RuleValue for crate::http::UploadedFile {
+    fn present(&self) -> bool {
+        !self.data.is_empty() || self.file_name.as_deref().is_some_and(|f| !f.is_empty())
+    }
+    fn kind(&self) -> Kind {
+        Kind::File
+    }
+    fn text(&self) -> Option<String> {
+        self.file_name.clone()
+    }
+    /// Size in kilobytes (like Laravel's `max:2048` for files).
+    fn size(&self) -> f64 {
+        self.data.len() as f64 / 1024.0
+    }
+    fn db_value(&self) -> DbValue {
+        DbValue::Null
+    }
+    fn file(&self) -> Option<&crate::http::UploadedFile> {
+        Some(self)
+    }
 }
 
 impl<T> RuleValue for Vec<T> {
@@ -263,6 +298,7 @@ pub mod rules {
             Kind::String | Kind::Bool => "string",
             Kind::Numeric => "numeric",
             Kind::Array => "array",
+            Kind::File => "file",
         }
     }
 
@@ -271,6 +307,55 @@ pub mod rules {
             Ok(())
         } else {
             Err(Failure::new("required"))
+        }
+    }
+
+    pub fn file<V: RuleValue + ?Sized>(v: &V) -> RuleResult {
+        if v.file().is_some() {
+            Ok(())
+        } else {
+            Err(Failure::new("file"))
+        }
+    }
+
+    pub fn image<V: RuleValue + ?Sized>(v: &V) -> RuleResult {
+        if v.file().is_some_and(|f| f.is_image()) {
+            Ok(())
+        } else {
+            Err(Failure::new("image"))
+        }
+    }
+
+    /// Allowed extensions: `mimes = "png,jpg,pdf"`.
+    pub fn mimes<V: RuleValue + ?Sized>(v: &V, list: &str) -> RuleResult {
+        let ok = v.file().and_then(|f| f.extension()).is_some_and(|ext| {
+            list.split(',')
+                .map(|e| e.trim().to_ascii_lowercase())
+                .any(|e| e == ext || (e == "jpg" && ext == "jpeg"))
+        });
+        if ok {
+            Ok(())
+        } else {
+            Err(Failure::new("mimes").param("values", list.replace(',', ", ")))
+        }
+    }
+
+    /// Allowed content types: `mimetypes = "image/png,application/pdf"` (`image/*` works).
+    pub fn mimetypes<V: RuleValue + ?Sized>(v: &V, list: &str) -> RuleResult {
+        let ok = v
+            .file()
+            .and_then(|f| f.content_type.as_deref())
+            .is_some_and(|ct| {
+                list.split(',').map(str::trim).any(|t| {
+                    t == ct
+                        || t.strip_suffix("/*")
+                            .is_some_and(|p| ct.starts_with(&format!("{p}/")))
+                })
+            });
+        if ok {
+            Ok(())
+        } else {
+            Err(Failure::new("mimetypes").param("values", list.replace(',', ", ")))
         }
     }
 
@@ -565,7 +650,7 @@ fn deserialize_error(
             field.clone(),
             ctx.message(&Failure::new("required"), &field),
         );
-    } else {
+    } else if missing.is_empty() {
         errors.add("_body", format!("The given data is malformed: {msg}"));
     }
     Error::Validation {
@@ -592,20 +677,20 @@ where
 {
     type Rejection = Error;
 
-    async fn from_request(req: Request, _: &S) -> Result<Self> {
+    async fn from_request(req: Request, state: &S) -> Result<Self> {
         let app = req.extensions().get::<Application>().cloned();
-        let is_json = req
+        let content_type = req
             .headers()
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .is_some_and(|ct| ct.contains("json"));
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let method = req.method().clone();
-        let query = req.uri().query().unwrap_or_default().to_string();
-        let bytes = axum::body::to_bytes(req.into_body(), 16 * 1024 * 1024)
-            .await
-            .map_err(|_| Error::http(413, "Payload Too Large"))?;
 
-        if is_json && method != Method::GET {
+        if content_type.contains("json") && method != Method::GET {
+            let bytes = axum::body::to_bytes(req.into_body(), 16 * 1024 * 1024)
+                .await
+                .map_err(|_| Error::http(413, "Payload Too Large"))?;
             let input: serde_json::Value = if bytes.is_empty() {
                 serde_json::json!({})
             } else {
@@ -618,35 +703,40 @@ where
             return validate_json(app.as_ref(), input).await.map(Valid);
         }
 
-        let raw: &[u8] = if method == Method::GET || method == Method::HEAD {
-            query.as_bytes()
+        let (pairs, files) = if content_type.starts_with("multipart/form-data") {
+            read_multipart(req, state).await?
         } else {
-            &bytes
+            let query = req.uri().query().unwrap_or_default().to_string();
+            let raw = if method == Method::GET || method == Method::HEAD {
+                query.into_bytes()
+            } else {
+                axum::body::to_bytes(req.into_body(), 16 * 1024 * 1024)
+                    .await
+                    .map_err(|_| Error::http(413, "Payload Too Large"))?
+                    .to_vec()
+            };
+            let pairs = form_urlencoded::parse(&raw)
+                .into_owned()
+                .map(|(k, v)| (normalize_key(&k), v))
+                .collect();
+            (pairs, vec![])
         };
-        let mut map = serde_json::Map::new();
-        for (k, v) in form_urlencoded::parse(raw) {
-            if k == "_token" || k == "_method" {
-                continue;
-            }
-            map.insert(k.into_owned(), serde_json::Value::String(v.into_owned()));
-        }
-        let input = serde_json::Value::Object(map);
-        let mut raw = raw.to_vec();
+        let input = input_json(&pairs);
+        let mut pairs: Vec<(String, String)> = pairs
+            .into_iter()
+            .filter(|(k, _)| k != "_token" && k != "_method")
+            .collect();
         let mut missing = vec![];
         let value: T = loop {
-            match serde_urlencoded::from_bytes::<T>(&raw) {
+            let encoded = serde_urlencoded::to_string(&pairs).unwrap_or_default();
+            let parsed = crate::http::upload::with_files(files.clone(), || {
+                serde_html_form::from_bytes::<T>(encoded.as_bytes())
+            });
+            match parsed {
                 Ok(v) => break v,
                 Err(e) => match missing_field(&e.to_string()) {
                     Some(f) if !missing.contains(&f) && missing.len() < 64 => {
-                        if !raw.is_empty() {
-                            raw.push(b'&');
-                        }
-                        raw.extend(
-                            form_urlencoded::byte_serialize(f.as_bytes())
-                                .collect::<String>()
-                                .into_bytes(),
-                        );
-                        raw.push(b'=');
+                        pairs.push((f.clone(), String::new()));
                         missing.push(f);
                     }
                     _ => {
@@ -663,6 +753,69 @@ where
         let value = finish(app.as_ref(), value, input, &missing).await?;
         Ok(Valid(value))
     }
+}
+
+/// `tags[]` → `tags`.
+fn normalize_key(k: &str) -> String {
+    k.strip_suffix("[]").unwrap_or(k).to_string()
+}
+
+/// Request input as JSON: repeated keys become arrays; files are left out.
+fn input_json(pairs: &[(String, String)]) -> serde_json::Value {
+    let mut map = serde_json::Map::new();
+    for (k, v) in pairs {
+        if k == "_token" || k == "_method" || v.starts_with(crate::http::upload::TOKEN_PREFIX) {
+            continue;
+        }
+        let v = serde_json::Value::String(v.clone());
+        match map.get_mut(k) {
+            Some(serde_json::Value::Array(a)) => a.push(v),
+            Some(existing) => {
+                let first = existing.take();
+                *existing = serde_json::Value::Array(vec![first, v]);
+            }
+            None => {
+                map.insert(k.clone(), v);
+            }
+        }
+    }
+    serde_json::Value::Object(map)
+}
+
+type Parts = (Vec<(String, String)>, Vec<crate::http::UploadedFile>);
+
+async fn read_multipart<S: Send + Sync>(req: Request, state: &S) -> Result<Parts> {
+    use axum::extract::Multipart;
+    let bad = |e: axum::extract::multipart::MultipartError| Error::http(400, e.body_text());
+    let mut mp = Multipart::from_request(req, state)
+        .await
+        .map_err(|e| Error::http(400, e.body_text()))?;
+    let mut pairs = vec![];
+    let mut files = vec![];
+    while let Some(field) = mp.next_field().await.map_err(bad)? {
+        let name = normalize_key(field.name().unwrap_or_default());
+        let file_name = field.file_name().map(str::to_string);
+        let content_type = field.content_type().map(str::to_string);
+        let data = field.bytes().await.map_err(bad)?;
+        match file_name {
+            // Browsers send an empty part when no file was chosen.
+            Some(f) if f.is_empty() && data.is_empty() => {}
+            Some(f) => {
+                pairs.push((
+                    name.clone(),
+                    format!("{}{}", crate::http::upload::TOKEN_PREFIX, files.len()),
+                ));
+                files.push(crate::http::UploadedFile {
+                    field: name,
+                    file_name: Some(f),
+                    content_type,
+                    data,
+                });
+            }
+            None => pairs.push((name, String::from_utf8_lossy(&data).into_owned())),
+        }
+    }
+    Ok((pairs, files))
 }
 
 #[cfg(test)]

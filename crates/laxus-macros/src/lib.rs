@@ -271,7 +271,7 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 Rule::Flag(k) => match k.as_str() {
                     "required" => continue,
                     "email" | "url" | "numeric" | "integer" | "alpha" | "alpha_num"
-                    | "alpha_dash" | "accepted" | "date" => {
+                    | "alpha_dash" | "accepted" | "date" | "file" | "image" => {
                         let f = Ident::new(k, Span::call_site());
                         quote! { rules::#f(__v) }
                     }
@@ -288,7 +288,7 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                         let f = Ident::new(k, Span::call_site());
                         quote! { rules::#f(__v, (#e) as f64) }
                     }
-                    "in_list" | "not_in" | "regex" => {
+                    "in_list" | "not_in" | "regex" | "mimes" | "mimetypes" => {
                         let f = Ident::new(k, Span::call_site());
                         let s = lit_str(e)?;
                         quote! { rules::#f(__v, #s) }

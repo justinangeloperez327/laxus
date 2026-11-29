@@ -60,8 +60,8 @@ pub mod prelude {
     pub use crate::fake::Faker;
     pub use crate::http::{
         Bound, Form, Html, Inject, IntoResponse, Json, Middleware, Next, Pagination, Path, Query,
-        Redirect, Request, Resource, Response, Router, StatusCode, abort, back, json, or_404,
-        redirect,
+        Redirect, Request, Resource, Response, Router, StatusCode, UploadedFile, abort, back, json,
+        or_404, redirect,
     };
     pub use crate::mail::Mailable;
     pub use crate::queue::Job;
