@@ -26,6 +26,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
+      - run: cargo test -p laxus --features smtp --test smtp
 
   test-postgres:
     runs-on: ubuntu-latest
