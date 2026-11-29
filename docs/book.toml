@@ -1,0 +1,5 @@
+[book]
+title = "Laxus"
+description = "A batteries-included, Laravel-inspired web framework for Rust"
+src = "src"
+language = "en"

@@ -1,0 +1,99 @@
+# Cache, events, queues, scheduling, mail and storage
+
+## Cache
+
+```rust,ignore
+let cache = app.cache();
+cache.put("key", &value, Duration::from_secs(600)).await?;
+let v: Option<Stats> = cache.get("key").await?;
+let stats = cache.remember("stats", Duration::from_secs(60), || async { compute(&db).await }).await?;
+cache.forget("key").await?;
+```
+
+Stores: `memory`, `file` (`storage/framework/cache`), `database`
+(`laxus make:cache-table`). `laxus cache:clear` flushes.
+
+## Events
+
+```rust,ignore
+#[derive(Clone)]
+pub struct PostPublished { pub post_id: i64 }
+
+pub struct NotifyFollowers;
+#[async_trait]
+impl Listener<PostPublished> for NotifyFollowers {
+    async fn handle(&self, e: &PostPublished, app: &Application) -> Result<()> { Ok(()) }
+}
+
+app.events().listen::<PostPublished, _>(NotifyFollowers);            // in boot()
+app.events().listen_fn(|e: PostPublished, app| async move { Ok(()) });
+app.dispatch(PostPublished { post_id: 1 }).await?;
+```
+
+## Queues
+
+```rust,ignore
+#[derive(Serialize, Deserialize)]
+pub struct ResizeImage { pub path: String }
+
+#[async_trait]
+impl Job for ResizeImage {
+    const NAME: &'static str = "resize_image";
+    fn tries(&self) -> u32 { 3 }
+    fn backoff(&self) -> u64 { 10 }
+    async fn handle(&self, app: &Application) -> Result<()> { Ok(()) }
+}
+
+app.queue().register::<ResizeImage>();                               // in boot()
+app.queue().dispatch(&app, ResizeImage { path }).await?;
+app.queue().dispatch_later(&app, job, Duration::from_secs(60)).await?;
+```
+
+Drivers: `sync` (runs immediately), `memory`, `database`
+(`laxus make:queue-table`; failed jobs go to `failed_jobs`). Run workers with
+`laxus queue:work [--queue name] [--stop-when-empty] [--once]`.
+
+## Scheduling
+
+In `src/routes/console.rs`:
+
+```rust,ignore
+pub fn schedule(s: &mut Schedule) {
+    s.command("digest:send --limit 10").daily_at("08:00");
+    s.call("prune", |app| async move { /* … */ Ok(()) }).hourly();
+    s.job(CleanupJob).cron("*/15 * * * *").weekdays();
+}
+```
+
+Run `laxus schedule:work`, or call `laxus schedule:run` every minute from
+cron. `laxus schedule:list` shows the schedule.
+
+## Mail
+
+```rust,ignore
+pub struct Welcome { pub name: String }
+impl Mailable for Welcome {
+    fn subject(&self) -> String { format!("Welcome, {}!", self.name) }
+    fn view(&self) -> Option<(&str, minijinja::Value)> {
+        Some(("mail.welcome", context! { name => self.name.clone() }))
+    }
+}
+
+app.mail().send(&app, &["ada@example.com"], &Welcome { name }).await?;
+app.mail().queue(&app, &["ada@example.com"], &Welcome { name }).await?;   // via the queue
+```
+
+Mailers: `log` (default), `array` (tests) and `smtp` (enable the `smtp`
+feature; settings in `config/mail.toml`).
+
+## Storage
+
+```rust,ignore
+let disk = app.storage().disk("public")?;      // storage/app/public, served at /storage
+disk.put("avatars/1.png", &bytes).await?;
+let url = disk.url("avatars/1.png");
+let data = disk.get("avatars/1.png").await?;
+```
+
+Disks: `local` (`storage/app`), `public`, and any local disks in
+`config/filesystems.toml`. Paths containing `..` are rejected.

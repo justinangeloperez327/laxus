@@ -12,6 +12,39 @@ express it in idiomatic, type-safe, async Rust.
 
 ---
 
+## Status (v0.1)
+
+Phases 0–9 are implemented and tested, except where noted below. The test
+suite covers the framework end to end on SQLite and PostgreSQL, plus the CLI
+and the generated example apps.
+
+**Decisions that differ from the original plan**
+
+- **One framework crate instead of ~18.** `laxus` holds every subsystem as a
+  module, plus `laxus-macros` (proc macros must be separate) and `laxus-cli`.
+  It's simpler to version and compile. The split can come later if needed.
+- **Routes live in `src/routes/`** rather than a top-level `routes/` dir, so
+  they're ordinary modules. The app is a library + tiny binary so tests build
+  the same app.
+- **Migrations are Rust** (open question 1), compiled into the app and run via
+  the CLI proxy. `make:migration` keeps `migrations/mod.rs` in sync.
+- **ORM uses string columns + generated column constants** (open question 2).
+  Relations are explicit method calls; eager loading returns tuples.
+- **No global facade** (open question 3): services are reached through
+  extractors and `Application` accessors.
+- **Controllers are plain async functions** (open question 4).
+- **Dev reload is `cargo watch`** when installed (open question 5).
+- **Portable types:** sqlx's `Any` driver can't decode dates, decimals or
+  SQLite `BOOLEAN`, so the schema builder stores dates as text, decimals as
+  doubles and SQLite/MySQL booleans as integers.
+
+**Not done yet** (tracked in `docs/src/limitations.md`): MySQL tested against a
+real server, Redis drivers, S3 disk, multipart uploads, password reset and
+email verification scaffolding, bcrypt, queued listeners, benchmarks, and the
+crates.io release.
+
+---
+
 ## 1. Guiding principles
 
 1. **Convention over configuration.** `laxus new blog` produces a working app
