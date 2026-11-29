@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use laxus::prelude::*;
-use laxus::queue::QueueDriver;
 use laxus::testing::TestApp;
 
 fn redis_url() -> String {
