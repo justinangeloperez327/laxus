@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords = ["web", "framework", "laravel", "orm", "http"]
+categories = ["web-programming::http-server", "database"]
 
 [features]
 default = ["sqlite"]

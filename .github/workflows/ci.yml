@@ -31,6 +31,14 @@ jobs:
       - run: cargo test --workspace
       - run: cargo test -p laxus --features smtp --test smtp
 
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p laxus -p laxus-cli --all-features
+
   test-postgres:
     runs-on: ubuntu-latest
     services:
