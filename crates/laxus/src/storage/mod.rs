@@ -8,6 +8,24 @@ use async_trait::async_trait;
 
 use crate::error::{Error, Result};
 
+#[cfg(feature = "s3")]
+mod s3;
+#[cfg(feature = "s3")]
+pub use s3::S3Disk;
+
+/// Rejects absolute paths and `..` segments.
+pub(crate) fn check_path(path: &str) -> Result<()> {
+    let ok = !path.is_empty()
+        && Path::new(path)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::msg(format!("invalid storage path `{path}`")))
+    }
+}
+
 /// A storage disk.
 #[async_trait]
 pub trait Disk: Send + Sync {
@@ -20,6 +38,12 @@ pub trait Disk: Send + Sync {
     async fn size(&self, path: &str) -> Result<u64>;
     /// Public URL for a file.
     fn url(&self, path: &str) -> String;
+    /// A URL that grants temporary read access (S3 presigned URLs).
+    /// Local disks don't support this; use a signed route instead.
+    async fn temporary_url(&self, path: &str, expires_in: std::time::Duration) -> Result<String> {
+        let _ = (path, expires_in);
+        Err(Error::msg("this disk does not support temporary URLs"))
+    }
 
     async fn get_string(&self, path: &str) -> Result<String> {
         String::from_utf8(self.get(path).await?).map_err(Error::msg)
@@ -50,13 +74,10 @@ impl LocalDisk {
 
     /// Joins `path` under the root, rejecting `..` and absolute paths.
     fn full(&self, path: &str) -> Result<PathBuf> {
-        let p = Path::new(path);
-        if p.components()
-            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
-        {
-            return Err(Error::msg(format!("invalid storage path `{path}`")));
+        if !path.is_empty() {
+            check_path(path)?;
         }
-        Ok(self.root.join(p))
+        Ok(self.root.join(path))
     }
 }
 

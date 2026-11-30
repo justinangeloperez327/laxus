@@ -34,5 +34,4 @@ Usable and tested in CI, but APIs may still change in any release.
 
 ## Not yet available
 
-S3 storage, notifications, WebSockets, HTTP/2 configuration, API resources,
-OpenAPI generation. See [Limitations](limitations.md).
+HTTP/2 configuration, OpenAPI generation, multi-instance broadcasting. See [Limitations](limitations.md).

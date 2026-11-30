@@ -52,7 +52,7 @@ pub struct StorePost {
 | Validation | `#[derive(Validate)]` with 25+ rules including `unique`/`exists` and file rules; forms, JSON, multipart uploads, array fields |
 | Views | Jinja templates with `route()`, `csrf_field()`, `old()`, `error()`, `session()` |
 | Auth | sessions, Argon2 hashing, API tokens, gates and policies, password reset, email verification, `make:auth` scaffolding |
-| Services | cache, sessions and queues on memory/file/database/Redis, events (sync or queued), cron scheduler, mail (log/SMTP), notifications (mail/database), storage disks, encryption, signed URLs |
+| Services | cache, sessions and queues on memory/file/database/Redis, events (sync or queued), cron scheduler, mail (log/SMTP), notifications (mail/database), storage disks (local/S3), encryption, signed URLs |
 | Tooling | `laxus` CLI with 20 generators, `TestApp` HTTP testing with fakes |
 
 ## Repository
@@ -70,6 +70,7 @@ LAXUS_TEST_DATABASE_URL=postgres://… cargo test -p laxus --features postgres -
 LAXUS_TEST_DATABASE_URL=mysql://…    cargo test -p laxus --features mysql --test framework -- --test-threads=1
 LAXUS_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test -p laxus --features redis --test redis
 cargo test -p laxus --features smtp --test smtp
+LAXUS_TEST_S3_URL=http://127.0.0.1:9000 cargo test -p laxus --features s3 --test s3
 ```
 
 Status: 0.1, not yet on crates.io. See [docs/src/limitations.md](docs/src/limitations.md)

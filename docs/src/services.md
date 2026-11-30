@@ -166,5 +166,35 @@ let url = disk.url("avatars/1.png");
 let data = disk.get("avatars/1.png").await?;
 ```
 
-Disks: `local` (`storage/app`), `public`, and any local disks in
-`config/filesystems.toml`. Paths containing `..` are rejected.
+Disks: `local` (`storage/app`), `public`, and any disks in
+`config/filesystems.toml`. Paths containing `..` or starting with `/` are
+rejected.
+
+### S3 and compatible services
+
+With laxus' `s3` feature, a disk can live on AWS S3 or any S3-compatible
+service (MinIO, Cloudflare R2, …):
+
+```toml
+# config/filesystems.toml
+[disks.s3]
+driver = "s3"
+bucket = "uploads"
+region = "us-east-1"
+key = "${AWS_ACCESS_KEY_ID:}"         # empty: use the AWS credential chain
+secret = "${AWS_SECRET_ACCESS_KEY:}"
+endpoint = "${AWS_ENDPOINT:}"         # set for non-AWS services
+# path_style = true                   # default when `endpoint` is set
+# url = "https://cdn.example.com"     # public base URL for `disk.url()`
+```
+
+```rust,ignore
+let disk = app.storage().disk("s3")?;
+disk.put("invoices/42.pdf", &pdf).await?;
+let link = disk.temporary_url("invoices/42.pdf", Duration::from_secs(600)).await?;
+```
+
+`temporary_url` returns a presigned GET URL (at most 7 days). Local disks
+return an error from it; serve private local files through a `signed` route.
+`S3Disk::ensure_bucket()` creates the bucket, which is handy for local
+development servers.

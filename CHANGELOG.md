@@ -19,7 +19,7 @@ The first release. Highlights:
 - Views (Jinja templates), sessions, authentication, API tokens, gates and
   policies, password reset and email verification.
 - Cache, sessions and queues on memory, file, database and Redis; events,
-  scheduler, mail (log/array/SMTP), storage disks, encryption, signed URLs.
+  scheduler, mail (log/array/SMTP), storage disks (local and S3), encryption, signed URLs.
 - Notifications (mail, queued mail, database inbox) and WebSocket
   broadcasting with private-channel authorization.
 - The `laxus` CLI: `new`, 20+ generators, `make:auth`, and app commands.

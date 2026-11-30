@@ -222,10 +222,28 @@ fn register_mail_and_storage(app: &Application, c: &Container, config: &Config) 
         if let Some(disks) = cfg.value("filesystems.disks").and_then(|d| d.as_table()) {
             for (name, d) in disks {
                 let driver = d.get("driver").and_then(|v| v.as_str()).unwrap_or("local");
-                if driver != "local" {
-                    return Err(Error::Config(format!(
-                        "unsupported storage driver `{driver}` for disk `{name}`"
-                    )));
+                match driver {
+                    "local" => {}
+                    #[cfg(feature = "s3")]
+                    "s3" => {
+                        let disk = crate::storage::S3Disk::from_config(
+                            &cfg,
+                            &format!("filesystems.disks.{name}"),
+                        )?;
+                        storage = storage.with_disk(name, Arc::new(disk));
+                        continue;
+                    }
+                    #[cfg(not(feature = "s3"))]
+                    "s3" => {
+                        return Err(Error::Config(
+                            "the s3 storage driver needs laxus' `s3` feature".into(),
+                        ));
+                    }
+                    other => {
+                        return Err(Error::Config(format!(
+                            "unsupported storage driver `{other}` for disk `{name}`"
+                        )));
+                    }
                 }
                 let root = d
                     .get("root")
