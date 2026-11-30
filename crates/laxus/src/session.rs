@@ -29,6 +29,11 @@ pub trait SessionStore: Send + Sync {
     async fn load(&self, id: &str) -> Result<Option<SessionMap>>;
     async fn save(&self, id: &str, data: &SessionMap, lifetime: Duration) -> Result<()>;
     async fn destroy(&self, id: &str) -> Result<()>;
+    /// Removes expired sessions; returns how many. Stores with native expiry
+    /// (Redis) don't need to do anything.
+    async fn gc(&self) -> Result<u64> {
+        Ok(0)
+    }
 }
 
 fn now_secs() -> i64 {
@@ -52,15 +57,28 @@ impl SessionStore for MemorySessionStore {
     }
     async fn save(&self, id: &str, data: &SessionMap, lifetime: Duration) -> Result<()> {
         let exp = now_secs() + lifetime.as_secs() as i64;
-        self.data
-            .lock()
-            .unwrap()
-            .insert(id.to_string(), (exp, data.clone()));
+        let mut map = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        // Sweep expired sessions as the table grows so memory stays bounded.
+        if map.len() >= 1_024 && map.len().is_power_of_two() {
+            let now = now_secs();
+            map.retain(|_, (e, _)| *e > now);
+        }
+        map.insert(id.to_string(), (exp, data.clone()));
         Ok(())
     }
     async fn destroy(&self, id: &str) -> Result<()> {
-        self.data.lock().unwrap().remove(id);
+        self.data
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(id);
         Ok(())
+    }
+    async fn gc(&self) -> Result<u64> {
+        let mut map = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let before = map.len();
+        let now = now_secs();
+        map.retain(|_, (e, _)| *e > now);
+        Ok((before - map.len()) as u64)
     }
 }
 
@@ -111,6 +129,28 @@ impl SessionStore for FileSessionStore {
             let _ = tokio::fs::remove_file(path).await;
         }
         Ok(())
+    }
+    async fn gc(&self) -> Result<u64> {
+        let mut removed = 0;
+        let Ok(mut dir) = tokio::fs::read_dir(&self.dir).await else {
+            return Ok(0);
+        };
+        let now = now_secs();
+        while let Some(entry) = dir.next_entry().await? {
+            let path = entry.path();
+            if path.file_name().is_some_and(|n| n == ".gitignore") {
+                continue;
+            }
+            let text = tokio::fs::read_to_string(&path).await.unwrap_or_default();
+            let expires = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v["expires"].as_i64())
+                .unwrap_or(0);
+            if expires <= now && tokio::fs::remove_file(&path).await.is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
     }
 }
 
@@ -169,6 +209,13 @@ impl SessionStore for DatabaseSessionStore {
             .await
             .map(|_| ())
     }
+    async fn gc(&self) -> Result<u64> {
+        self.db
+            .table("sessions")
+            .where_op("expires_at", "<=", now_secs())
+            .delete()
+            .await
+    }
 }
 
 /// Migration for the database session driver.
@@ -196,6 +243,8 @@ impl crate::db::Migration for CreateSessionsTable {
 /// Session configuration and store.
 pub struct SessionManager {
     pub store: Arc<dyn SessionStore>,
+    /// Chance per request of running `gc` in the background: `(hits, out_of)`.
+    pub lottery: (u32, u32),
     pub cookie: String,
     pub lifetime: Duration,
     pub secure: bool,
@@ -441,6 +490,17 @@ pub(crate) async fn start_session(
         }
         (inner.id.clone(), inner.data.clone())
     };
+    let (hits, out_of) = mgr.lottery;
+    if out_of > 0 && rand::Rng::gen_range(&mut rand::thread_rng(), 0..out_of) < hits {
+        let store = mgr.store.clone();
+        tokio::spawn(async move {
+            match store.gc().await {
+                Ok(n) if n > 0 => tracing::debug!("session gc removed {n} expired sessions"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("session gc failed: {e}"),
+            }
+        });
+    }
     if let Err(e) = mgr.store.save(&id, &data, mgr.lifetime).await {
         tracing::error!("failed to save session: {e}");
     }

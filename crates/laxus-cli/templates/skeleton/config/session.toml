@@ -7,3 +7,5 @@ secure = "${SESSION_SECURE_COOKIE:false}"
 same_site = "Lax"
 # Paths that skip CSRF verification, e.g. ["/webhooks/*"]
 csrf_except = []
+# Chance per request of removing expired sessions: [hits, out_of].
+lottery = [2, 100]

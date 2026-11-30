@@ -610,6 +610,33 @@ builtin!(
 );
 
 builtin!(
+    CachePrune,
+    "cache:prune",
+    "Remove expired entries from the cache store",
+    |cmd| cmd,
+    |app, _args| {
+        let n = app.cache().prune().await?;
+        println!("Removed {n} expired cache entries.");
+        Ok(())
+    }
+);
+
+builtin!(
+    SessionGc,
+    "session:gc",
+    "Remove expired sessions",
+    |cmd| cmd,
+    |app, _args| {
+        let n = match app.sessions() {
+            Some(mgr) => mgr.store.gc().await?,
+            None => 0,
+        };
+        println!("Removed {n} expired sessions.");
+        Ok(())
+    }
+);
+
+builtin!(
     About,
     "about",
     "Show information about the application",
@@ -655,6 +682,8 @@ pub(crate) fn builtin_commands() -> Vec<Arc<dyn Command>> {
     vec![
         Arc::new(About),
         Arc::new(CacheClear),
+        Arc::new(CachePrune),
+        Arc::new(SessionGc),
         Arc::new(DbSeed),
         Arc::new(Down),
         Arc::new(KeyGenerate),

@@ -564,8 +564,13 @@ fn build_sessions(app: &Application) -> Result<Option<Arc<SessionManager>>> {
         }
         other => return Err(Error::Config(format!("unknown session driver `{other}`"))),
     };
+    let lottery: Vec<u32> = c.get_or("session.lottery", vec![2, 100]);
     Ok(Some(Arc::new(SessionManager {
         store,
+        lottery: (
+            lottery.first().copied().unwrap_or(2),
+            lottery.get(1).copied().unwrap_or(100),
+        ),
         cookie: c.string("session.cookie", "laxus_session"),
         lifetime: Duration::from_secs(c.int("session.lifetime", 120).max(1) as u64 * 60),
         secure: c.bool("session.secure", false),

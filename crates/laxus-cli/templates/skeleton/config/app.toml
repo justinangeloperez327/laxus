@@ -9,3 +9,6 @@ locale = "en"
 fallback_locale = "en"
 # Maximum request body size in bytes.
 max_body_size = 8388608
+# Proxies allowed to set X-Forwarded-For (e.g. ["10.0.0.1"], or ["*"] behind a
+# load balancer you control). Empty: the header is ignored.
+trusted_proxies = []

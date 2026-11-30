@@ -25,6 +25,11 @@ pub trait Store: Send + Sync {
     async fn put(&self, key: &str, value: Value, ttl: Option<Duration>) -> Result<()>;
     async fn forget(&self, key: &str) -> Result<bool>;
     async fn flush(&self) -> Result<()>;
+    /// Removes expired entries; returns how many. Stores with native expiry
+    /// (Redis) don't need to do anything.
+    async fn prune(&self) -> Result<u64> {
+        Ok(0)
+    }
 }
 
 /// In-process store.
@@ -48,11 +53,21 @@ impl Store for MemoryStore {
     }
     async fn put(&self, key: &str, value: Value, ttl: Option<Duration>) -> Result<()> {
         let exp = ttl.map(|t| now() + t.as_secs() as i64);
-        self.data
-            .lock()
-            .unwrap()
-            .insert(key.to_string(), (exp, value));
+        let mut data = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        // Sweep expired entries as the map grows so memory stays bounded.
+        if data.len() >= 1_024 && data.len().is_power_of_two() {
+            let t = now();
+            data.retain(|_, (e, _)| e.is_none_or(|e| e > t));
+        }
+        data.insert(key.to_string(), (exp, value));
         Ok(())
+    }
+    async fn prune(&self) -> Result<u64> {
+        let mut data = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let before = data.len();
+        let t = now();
+        data.retain(|_, (e, _)| e.is_none_or(|e| e > t));
+        Ok((before - data.len()) as u64)
     }
     async fn forget(&self, key: &str) -> Result<bool> {
         Ok(self.data.lock().unwrap().remove(key).is_some())
@@ -113,6 +128,27 @@ impl Store for FileStore {
         }
         Ok(())
     }
+    async fn prune(&self) -> Result<u64> {
+        let mut removed = 0;
+        let Ok(mut dir) = tokio::fs::read_dir(&self.dir).await else {
+            return Ok(0);
+        };
+        let t = now();
+        while let Some(entry) = dir.next_entry().await? {
+            let path = entry.path();
+            if path.file_name().is_some_and(|n| n == ".gitignore") {
+                continue;
+            }
+            let text = tokio::fs::read_to_string(&path).await.unwrap_or_default();
+            let expires = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v["expires"].as_i64());
+            if expires.is_some_and(|e| e <= t) && tokio::fs::remove_file(&path).await.is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
 }
 
 /// Rows in a `cache` table (see [`CreateCacheTable`]).
@@ -157,6 +193,14 @@ impl Store for DatabaseStore {
     }
     async fn flush(&self) -> Result<()> {
         self.db.table("cache").delete().await.map(|_| ())
+    }
+    async fn prune(&self) -> Result<u64> {
+        self.db
+            .table("cache")
+            .where_not_null("expires_at")
+            .where_op("expires_at", "<=", now())
+            .delete()
+            .await
     }
 }
 
@@ -268,6 +312,11 @@ impl Cache {
 
     pub async fn flush(&self) -> Result<()> {
         self.store.flush().await
+    }
+
+    /// Removes expired entries from the store.
+    pub async fn prune(&self) -> Result<u64> {
+        self.store.prune().await
     }
 }
 
