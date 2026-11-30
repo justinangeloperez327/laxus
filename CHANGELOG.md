@@ -15,7 +15,7 @@ The first release. Highlights:
 - Query builder, schema builder, migrations, seeders and an ORM
   (`#[derive(Model)]`) on SQLite, PostgreSQL and MySQL/MariaDB.
 - Validation (`#[derive(Validate)]`, `Valid<T>`) for JSON, forms, multipart
-  uploads and array fields.
+  uploads, array fields and nested input (`nested`, `each(...)`).
 - Views (Jinja templates), sessions, authentication, API tokens, gates and
   policies, password reset and email verification.
 - Cache, sessions and queues on memory, file, database and Redis; events,

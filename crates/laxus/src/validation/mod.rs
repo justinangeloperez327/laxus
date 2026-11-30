@@ -86,6 +86,17 @@ pub trait Validate: Send + Sync {
     async fn validate(&self, ctx: &Context<'_>) -> std::result::Result<(), ValidationErrors>;
 }
 
+/// Optional nested values validate only when present.
+#[async_trait]
+impl<T: Validate> Validate for Option<T> {
+    async fn validate(&self, ctx: &Context<'_>) -> std::result::Result<(), ValidationErrors> {
+        match self {
+            Some(v) => v.validate(ctx).await,
+            None => Ok(()),
+        }
+    }
+}
+
 /// A failed rule.
 #[derive(Debug, Clone)]
 pub struct Failure {

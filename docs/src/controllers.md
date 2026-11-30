@@ -79,7 +79,28 @@ Override messages in `lang/en/validation.toml`, for example
 
 `Valid<T>` reads JSON, URL-encoded forms, `multipart/form-data` and (for GET)
 the query string. In forms, `Vec<T>` fields take repeated keys or `name[]`,
-empty optional fields become `None`, and checkboxes are `Option<String>`.
+nested structs take `address[city]`, lists of structs take
+`items[0][name]`, empty optional fields become `None`, and checkboxes are
+`Option<String>`.
+
+### Nested data and lists
+
+```rust,ignore
+#[derive(Deserialize, Validate)]
+pub struct StoreOrder {
+    #[validate(nested)]                 // runs Address's own rules
+    pub address: Address,
+    #[validate(nested)]                 // optional: checked only when present
+    pub billing: Option<Address>,
+    #[validate(required, max = 10, each(nested))]
+    pub items: Vec<Item>,               // items[0][name]=…&items[0][qty]=…
+    #[validate(each(alpha, max = 20))]  // rules for every element
+    pub tags: Vec<String>,
+}
+```
+
+Errors use dotted keys: `address.city`, `items.1.qty`, `tags.0`. Old input
+keeps the same nesting.
 
 ## File uploads
 

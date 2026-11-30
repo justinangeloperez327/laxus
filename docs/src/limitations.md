@@ -10,8 +10,6 @@ server. These gaps are known:
 - **ORM:** relations are explicit method calls (`has_many`, `belongs_to`, …);
   eager loading returns tuples instead of filling fields. Columns are strings,
   not a typed DSL.
-- **Validation:** nested form keys (`address[city]`) aren't parsed; rules on
-  `Vec` fields check the count, not each item.
 - **Drivers:** no S3 disk; the rate limiter is per process; queued event
   listeners must dispatch a job themselves.
 - **Mail:** SMTP STARTTLS and authentication aren't exercised by the tests
