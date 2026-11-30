@@ -1,5 +1,6 @@
 //! HTTP layer: routing, middleware, extractors and responses.
 
+pub mod api_resource;
 pub mod extract;
 pub mod middleware;
 pub mod response;

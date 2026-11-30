@@ -102,6 +102,28 @@ pub struct StoreOrder {
 Errors use dotted keys: `address.city`, `items.1.qty`, `tags.0`. Old input
 keeps the same nesting.
 
+## API resources
+
+Shape models for JSON responses separately from the database
+(`laxus make:resource PostResource`):
+
+```rust,ignore
+impl ApiResource for PostResource {
+    type Model = Post;
+    fn transform(post: &Post) -> serde_json::Value {
+        Fields::new()
+            .field("id", post.id)
+            .field("title", &post.title)
+            .when(user_is_admin, "views", post.views)   // conditional field
+            .finish()
+    }
+}
+
+PostResource::make(&post)                 // {"data": {...}}
+PostResource::collection(&posts)          // {"data": [...]}
+PostResource::paginate(&page, "/api/posts")  // + "meta" and "links"
+```
+
 ## File uploads
 
 ```rust,ignore

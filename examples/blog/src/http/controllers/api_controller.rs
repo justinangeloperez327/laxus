@@ -1,10 +1,11 @@
 use laxus::auth::ApiTokens;
-use laxus::db::Paginator;
+use laxus::http::api_resource::ApiResource;
 use laxus::prelude::*;
 use laxus::serde_json::json;
 
 use crate::events::post_published::PostPublished;
 use crate::http::requests::store_post_request::{ApiPostRequest, TokenRequest};
+use crate::http::resources::post_resource::PostResource;
 use crate::models::post::slugify;
 use crate::models::{Post, User};
 
@@ -25,21 +26,20 @@ pub async fn create_token(
     Ok((StatusCode::CREATED, Json(json!({ "token": token }))).into_response())
 }
 
-pub async fn index(db: Db, page: Pagination) -> Result<Json<Paginator<Post>>> {
-    Ok(Json(
-        Post::query(&db)
-            .scope(Post::published)
-            .latest()
-            .paginate(page.per_page, page.page)
-            .await?,
-    ))
+pub async fn index(db: Db, page: Pagination) -> Result<Json<laxus::serde_json::Value>> {
+    let posts = Post::query(&db)
+        .scope(Post::published)
+        .latest()
+        .paginate(page.per_page, page.page)
+        .await?;
+    Ok(PostResource::paginate(&posts, "/api/posts"))
 }
 
-pub async fn show(Bound(post): Bound<Post>) -> Result<Json<Post>> {
+pub async fn show(Bound(post): Bound<Post>) -> Result<Json<laxus::serde_json::Value>> {
     if !post.published {
         return Err(Error::NotFound);
     }
-    Ok(Json(post))
+    Ok(PostResource::make(&post))
 }
 
 pub async fn store(
@@ -47,7 +47,7 @@ pub async fn store(
     db: Db,
     auth: Auth,
     Valid(input): Valid<ApiPostRequest>,
-) -> Result<(StatusCode, Json<Post>)> {
+) -> Result<(StatusCode, Json<laxus::serde_json::Value>)> {
     let user_id = auth.id().ok_or(Error::Unauthenticated)?;
     let mut post = Post::create(
         &db,
@@ -68,7 +68,7 @@ pub async fn store(
     app.cache()
         .forget(super::post_controller::INDEX_CACHE_KEY)
         .await?;
-    Ok((StatusCode::CREATED, Json(post)))
+    Ok((StatusCode::CREATED, PostResource::make(&post)))
 }
 
 pub async fn me(auth: Auth) -> Result<Json<User>> {

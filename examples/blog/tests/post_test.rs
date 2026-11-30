@@ -212,12 +212,12 @@ async fn json_api_with_tokens() {
     ))
     .await
     .assert_created()
-    .assert_json_path("slug", json!("from-the-api-1"));
+    .assert_json_path("data.slug", json!("from-the-api-1"));
 
     t.get_json("/api/posts")
         .await
         .assert_ok()
-        .assert_json_path("total", json!(1))
+        .assert_json_path("meta.total", json!(1))
         .assert_json_path("data.0.title", json!("From the API"));
     t.get_json("/api/posts/1").await.assert_ok();
     t.get_json("/api/posts/99").await.assert_not_found();

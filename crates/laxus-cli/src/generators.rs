@@ -269,6 +269,16 @@ pub(super) fn generate(kind: &str, args: &Args) -> Res {
             p.register("src/lib.rs", "pub mod notifications;")?;
             make_simple(&p, &dir, "notification", &class, &[("title", &t)]).map(|_| ())
         }
+        "resource" => {
+            let (dir, name) = nested_dir(&p, "src/http/resources", args, "resource")?;
+            let class = format!("{}Resource", strip_suffix(&name, "Resource"));
+            let model = args
+                .value("model")
+                .map(|m| studly(&m))
+                .unwrap_or_else(|| strip_suffix(&name, "Resource"));
+            p.register("src/http/mod.rs", "pub mod resources;")?;
+            make_simple(&p, &dir, "resource", &class, &[("model", &model)]).map(|_| ())
+        }
         "notifications-table" => make_framework_table(
             &p,
             "create_notifications_table",

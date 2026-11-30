@@ -24,7 +24,26 @@ pub const STUBS: &[(&str, &str)] = &[
     ("command", COMMAND),
     ("test", TEST),
     ("notification", NOTIFICATION),
+    ("resource", RESOURCE),
 ];
+
+pub const RESOURCE: &str = r#"use laxus::http::api_resource::{ApiResource, Fields};
+
+use crate::models::{{model}};
+
+/// `{{class}}::make(&model)`, `::collection(&models)`, `::paginate(&page, "/api/...")`.
+pub struct {{class}};
+
+impl ApiResource for {{class}} {
+    type Model = {{model}};
+
+    fn transform(model: &{{model}}) -> laxus::serde_json::Value {
+        Fields::new()
+            .field("id", model.id)
+            .finish()
+    }
+}
+"#;
 
 pub const NOTIFICATION: &str = r#"use laxus::notification::{Channel, Notification, NotificationMail};
 
