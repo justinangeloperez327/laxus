@@ -26,6 +26,7 @@ pub struct QueryBuilder {
     db: Db,
     table: String,
     columns: Vec<String>,
+    raw_columns: Vec<String>,
     distinct: bool,
     joins: Vec<String>,
     wheres: Vec<Clause>,
@@ -42,6 +43,7 @@ impl QueryBuilder {
             db,
             table: table.to_string(),
             columns: vec![],
+            raw_columns: vec![],
             distinct: false,
             joins: vec![],
             wheres: vec![],
@@ -73,6 +75,13 @@ impl QueryBuilder {
 
     pub fn select(mut self, columns: &[&str]) -> Self {
         self.columns = columns.iter().map(|c| c.to_string()).collect();
+        self
+    }
+
+    /// Raw select expression, e.g. `select_raw("COUNT(*) AS total")`.
+    /// Never pass user input here.
+    pub fn select_raw(mut self, sql: &str) -> Self {
+        self.raw_columns.push(sql.to_string());
         self
     }
 
@@ -304,6 +313,12 @@ impl QueryBuilder {
         self
     }
 
+    /// Raw ORDER BY expression. Never pass user input here.
+    pub fn order_by_raw(mut self, sql: &str) -> Self {
+        self.orders.push(sql.to_string());
+        self
+    }
+
     pub fn order_by_desc(self, column: &str) -> Self {
         self.order_by(column, "desc")
     }
@@ -418,14 +433,12 @@ impl QueryBuilder {
 
     /// SELECT SQL with `?` placeholders and its bindings.
     pub fn to_sql(&self) -> (String, Vec<Value>) {
-        let cols = if self.columns.is_empty() {
+        let mut parts: Vec<String> = self.columns.iter().map(|c| self.q(c)).collect();
+        parts.extend(self.raw_columns.iter().cloned());
+        let cols = if parts.is_empty() {
             "*".to_string()
         } else {
-            self.columns
-                .iter()
-                .map(|c| self.q(c))
-                .collect::<Vec<_>>()
-                .join(", ")
+            parts.join(", ")
         };
         let mut sql = format!(
             "SELECT {}{cols} FROM {}",

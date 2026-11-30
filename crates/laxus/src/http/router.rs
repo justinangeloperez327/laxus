@@ -312,10 +312,20 @@ impl Router {
         }
         let storage_public = app.path("storage/app/public");
         if storage_public.is_dir() && !table.routes.iter().any(|r| r.path.starts_with("/storage")) {
-            router = router.nest_service(
-                "/storage",
-                tower_http::services::ServeDir::new(storage_public),
-            );
+            // User uploads are served sandboxed: even an uploaded .html or .svg
+            // can't run script in the application's origin.
+            use tower_http::set_header::SetResponseHeaderLayer;
+            let uploads = tower::ServiceBuilder::new()
+                .layer(SetResponseHeaderLayer::overriding(
+                    axum::http::header::CONTENT_SECURITY_POLICY,
+                    axum::http::HeaderValue::from_static(UPLOAD_CSP),
+                ))
+                .layer(SetResponseHeaderLayer::overriding(
+                    axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                    axum::http::HeaderValue::from_static("nosniff"),
+                ))
+                .service(tower_http::services::ServeDir::new(storage_public));
+            router = router.nest_service("/storage", uploads);
         }
         router = match shared.fallback {
             Some(f) => router.fallback_service(f),
@@ -330,6 +340,9 @@ impl Router {
         Ok((router, table))
     }
 }
+
+/// Content-Security-Policy for files under `/storage` (user uploads).
+pub const UPLOAD_CSP: &str = "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox";
 
 async fn run_middleware(
     State((m, params)): State<(Arc<dyn Middleware>, Arc<MiddlewareParams>)>,

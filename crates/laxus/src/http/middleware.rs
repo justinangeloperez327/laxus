@@ -180,6 +180,44 @@ pub(crate) async fn request_id(mut req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Whether `url` is a relative path or points at `host`.
+pub(crate) fn same_origin(url: &str, host: Option<&str>) -> bool {
+    if url.starts_with('/') {
+        return !url.starts_with("//") && !url.starts_with("/\\");
+    }
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host.is_some_and(|h| authority.eq_ignore_ascii_case(h))
+}
+
+/// Adds conservative security headers unless the response already set them
+/// (`app.security_headers = false` turns this off).
+pub(crate) async fn security_headers(
+    State(app): State<Application>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let mut res = next.run(req).await;
+    if app.config().bool("app.security_headers", true) {
+        let h = res.headers_mut();
+        for (name, value) in [
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
+        ] {
+            if !h.contains_key(&name) {
+                h.insert(name, HeaderValue::from_static(value));
+            }
+        }
+    }
+    res
+}
+
 /// Returns 503 while `storage/framework/down` exists (`laxus down`).
 pub(crate) async fn maintenance(
     State(app): State<Application>,
@@ -191,10 +229,11 @@ pub(crate) async fn maintenance(
         let secret = std::fs::read_to_string(&marker).unwrap_or_default();
         let secret = secret.trim();
         let bypass = !secret.is_empty()
-            && req
-                .uri()
-                .query()
-                .is_some_and(|q| q.contains(&format!("secret={secret}")));
+            && req.uri().query().is_some_and(|q| {
+                form_urlencoded::parse(q.as_bytes()).any(|(k, v)| {
+                    k == "secret" && crate::crypt::constant_time_eq(v.as_bytes(), secret.as_bytes())
+                })
+            });
         if !bypass {
             if wants_json(req.headers(), req.uri().path()) {
                 return (
@@ -222,6 +261,14 @@ pub(crate) async fn kernel(State(app): State<Application>, req: Request, next: N
         .get(header::REFERER)
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    // Only same-site referers are used for `back()`; anything else could send
+    // users to another site (open redirect).
+    let referer = referer.filter(|r| same_origin(r, host.as_deref()));
     let session = req.extensions().get::<Session>().cloned();
     let mut res = next.run(req).await;
 

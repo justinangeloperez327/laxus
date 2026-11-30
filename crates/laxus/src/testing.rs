@@ -87,6 +87,13 @@ impl TestApp {
 
     /// Sends a request (adding cookies) and records `Set-Cookie`.
     pub async fn send(&self, mut req: Request<Body>) -> TestResponse {
+        // Browsers always send Host; same-origin checks (e.g. `back()`) rely on it.
+        if !req.headers().contains_key(header::HOST) {
+            req.headers_mut().insert(
+                header::HOST,
+                axum::http::HeaderValue::from_static("localhost"),
+            );
+        }
         if let Some(c) = self.cookie_header() {
             req.headers_mut().insert(header::COOKIE, c.parse().unwrap());
         }

@@ -39,9 +39,33 @@ let url = app.signed_route("unsubscribe", &[("user", "5".into())], Some(Duration
 
 Protect signed routes with the `signed` middleware.
 
+## Headers and uploads
+
+Every response gets `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: SAMEORIGIN` and `Referrer-Policy:
+strict-origin-when-cross-origin` unless it already sets them (turn off with
+`app.security_headers = false`). Files under `/storage` (the public disk,
+where uploads go) are also served with a sandboxing Content-Security-Policy,
+so an uploaded `.html` or `.svg` can't run script in your origin.
+
+## Redirects
+
+`Redirect::back()` and validation redirects only follow a `Referer` that is a
+relative path or the request's own host; otherwise they go to `/`.
+
+## Client IPs and proxies
+
+`X-Forwarded-For` is ignored unless the connecting peer is listed in
+`app.trusted_proxies` (or it's `["*"]`). The right-most untrusted hop is used,
+so clients can't dodge rate limits by sending their own header.
+
 ## Other protections
 
-- Rate limiting: `throttle:<max>,<minutes>` (in memory, per process).
+- Rate limiting: `throttle:<max>,<minutes>` (in memory, per process, bounded).
+- Login: rejecting an unknown account takes as long as a wrong password, so
+  timing doesn't reveal which accounts exist.
+- Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when `app.url`
+  is HTTPS.
 - Body size limit: `app.max_body_size`.
 - Maintenance mode: `laxus down [--secret token]`, `laxus up`.
 - CORS: `config/cors.toml`.

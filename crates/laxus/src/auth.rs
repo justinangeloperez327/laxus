@@ -32,6 +32,11 @@ pub trait Authenticatable: Model {
 #[derive(Debug, Clone, Copy)]
 pub struct AuthenticatedId(pub i64);
 
+fn dummy_hash() -> &'static str {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HASH.get_or_init(|| Hash::make("laxus-timing-equaliser").unwrap_or_default())
+}
+
 /// The auth guard for the current request.
 ///
 /// ```ignore
@@ -134,7 +139,15 @@ impl Auth {
             .where_(U::IDENTIFIER, identifier)
             .first()
             .await?;
-        Ok(user.filter(|u| Hash::check(password, u.password_hash())))
+        match user {
+            Some(u) => Ok(Hash::check(password, u.password_hash()).then_some(u)),
+            None => {
+                // Spend the same time as a real check so response times don't
+                // reveal which accounts exist.
+                let _ = Hash::check(password, dummy_hash());
+                Ok(None)
+            }
+        }
     }
 
     /// Checks credentials and logs in on success.

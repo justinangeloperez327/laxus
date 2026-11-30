@@ -274,6 +274,10 @@ impl Application {
             .layer(axum::middleware::from_fn_with_state(
                 self.clone(),
                 mw::maintenance,
+            ))
+            .layer(axum::middleware::from_fn_with_state(
+                self.clone(),
+                mw::security_headers,
             ));
         if self.config().bool("cors.enabled", false) {
             r = r.layer(cors_layer(self.config()));
@@ -573,7 +577,11 @@ fn build_sessions(app: &Application) -> Result<Option<Arc<SessionManager>>> {
         ),
         cookie: c.string("session.cookie", "laxus_session"),
         lifetime: Duration::from_secs(c.int("session.lifetime", 120).max(1) as u64 * 60),
-        secure: c.bool("session.secure", false),
+        // Secure cookies by default when the app is served over HTTPS.
+        secure: c.bool(
+            "session.secure",
+            c.string("app.url", "").starts_with("https://"),
+        ),
         same_site: c.string("session.same_site", "Lax"),
     })))
 }

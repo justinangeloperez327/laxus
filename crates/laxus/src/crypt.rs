@@ -119,14 +119,15 @@ pub fn sign_url(enc: &Encrypter, url: &str, expires_at: Option<i64>) -> String {
 
 /// Verifies a URL produced by [`sign_url`] (path + query, as received).
 pub fn verify_signed_url(enc: &Encrypter, url: &str) -> bool {
-    let Some(idx) = url.rfind("signature=") else {
+    let Some((base, sig)) = url
+        .rsplit_once("&signature=")
+        .or_else(|| url.rsplit_once("?signature="))
+    else {
         return false;
     };
-    if idx == 0 {
+    if sig.is_empty() || sig.contains(['&', '#']) {
         return false;
     }
-    let base = &url[..idx - 1];
-    let sig = &url[idx + "signature=".len()..];
     if !enc.verify(base, sig) {
         return false;
     }

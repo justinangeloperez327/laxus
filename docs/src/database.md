@@ -42,8 +42,11 @@ db.select("SELECT * FROM users WHERE email = ?", vec!["a@b.c".into()]).await?;
 ```
 
 Placeholders are always `?`; they're rewritten for Postgres. Operators are
-checked against an allow-list and identifiers are quoted, so builder input
-can't inject SQL. Raw methods (`where_raw`, `select`) are yours to keep safe.
+checked against an allow-list, and table and column names are always quoted
+as identifiers (embedded quotes escaped), so even a user-chosen sort column
+can't inject SQL. `name AS alias` is supported. For real SQL expressions use
+the raw methods (`select_raw`, `where_raw`, `order_by_raw`, `having_raw`,
+`db.select`), and never put user input in them.
 
 ## Migrations
 

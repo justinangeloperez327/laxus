@@ -23,29 +23,33 @@ impl Driver {
         }
     }
 
-    /// Quotes an identifier; `table.column` is quoted per part, `*` and
-    /// expressions (containing spaces or parentheses) are left alone.
+    /// Quotes an identifier; `table.column` is quoted per part and `*` kept.
     pub fn quote(&self, ident: &str) -> String {
-        if ident == "*"
-            || ident.contains('(')
-            || ident.contains(' ')
-            || ident.contains('"')
-            || ident.contains('`')
-        {
-            return ident.to_string();
+        // `column AS alias` → both parts quoted.
+        let lower = ident.to_ascii_lowercase();
+        if let Some(pos) = lower.find(" as ") {
+            let (expr, alias) = (ident[..pos].trim(), ident[pos + 4..].trim());
+            return format!("{} AS {}", self.quote(expr), self.quote_part(alias));
         }
-        let q = if *self == Driver::MySql { '`' } else { '"' };
         ident
             .split('.')
             .map(|p| {
                 if p == "*" {
                     p.to_string()
                 } else {
-                    format!("{q}{p}{q}")
+                    self.quote_part(p)
                 }
             })
             .collect::<Vec<_>>()
             .join(".")
+    }
+
+    /// Quotes one identifier, escaping embedded quote characters, so any
+    /// input stays an identifier. Use the `*_raw` builder methods for SQL.
+    fn quote_part(&self, part: &str) -> String {
+        let q = if *self == Driver::MySql { '`' } else { '"' };
+        let escaped = part.replace(q, &format!("{q}{q}"));
+        format!("{q}{escaped}{q}")
     }
 
     /// Rewrites `?` placeholders as `$1, $2…` for Postgres (outside string literals).
@@ -86,7 +90,18 @@ mod tests {
     fn quoting_and_placeholders() {
         assert_eq!(Driver::Sqlite.quote("users.id"), "\"users\".\"id\"");
         assert_eq!(Driver::MySql.quote("users.*"), "`users`.*");
-        assert_eq!(Driver::Postgres.quote("count(*)"), "count(*)");
+        // anything else stays an identifier, never SQL
+        assert_eq!(Driver::Postgres.quote("count(*)"), "\"count(*)\"");
+        assert_eq!(
+            Driver::Sqlite.quote("name = 'x' OR 1"),
+            "\"name = 'x' OR 1\""
+        );
+        assert_eq!(Driver::Sqlite.quote("a\"b"), "\"a\"\"b\"");
+        assert_eq!(Driver::MySql.quote("a`b"), "`a``b`");
+        assert_eq!(
+            Driver::Sqlite.quote("users.name as n"),
+            "\"users\".\"name\" AS \"n\""
+        );
         assert_eq!(
             Driver::Postgres.placeholders("a = ? AND b = '?' AND c = ?"),
             "a = $1 AND b = '?' AND c = $2"
