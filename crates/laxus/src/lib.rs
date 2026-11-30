@@ -34,6 +34,7 @@ pub mod redis;
 pub mod schedule;
 pub mod session;
 pub mod storage;
+mod sync;
 pub mod testing;
 pub mod translation;
 pub mod validation;
@@ -77,10 +78,16 @@ pub mod prelude {
 /// Builds the application and runs the console kernel with the process arguments
 /// (no arguments = `serve`). Exits the process with the command's status.
 pub fn run(builder: AppBuilder) {
-    let rt = tokio::runtime::Builder::new_multi_thread()
+    let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .expect("tokio runtime");
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("error: could not start the async runtime: {e}");
+            std::process::exit(1);
+        }
+    };
     let code = rt.block_on(async move {
         let app = match builder.build().await {
             Ok(a) => a,

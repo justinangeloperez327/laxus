@@ -1,4 +1,4 @@
-error: `timestamps` requires the field `updated_at: Option<String>` (or `Option<NaiveDateTime>`)
+error: LAX1014: `timestamps` requires the field `updated_at: Option<String>` (or `Option<NaiveDateTime>`)
  --> tests/ui/fail_model_timestamps_without_fields.rs:5:8
   |
 5 | struct Post {

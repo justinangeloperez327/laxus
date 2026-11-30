@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::Application;
 use crate::db::{Db, Value};
 use crate::error::{Error, Result};
+use crate::sync::{MutexExt, RwLockExt};
 
 /// A queued job. Its fields are serialized with serde.
 ///
@@ -120,25 +121,24 @@ pub struct MemoryDriver {
 impl MemoryDriver {
     /// Every payload ever pushed.
     pub fn pushed(&self) -> Vec<Payload> {
-        self.pushed.lock().unwrap().clone()
+        self.pushed.lock_safe().clone()
     }
     pub fn failed(&self) -> Vec<(Payload, String)> {
-        self.failed.lock().unwrap().clone()
+        self.failed.lock_safe().clone()
     }
 }
 
 #[async_trait]
 impl QueueDriver for MemoryDriver {
     async fn push(&self, payload: Payload, delay: Duration) -> Result<()> {
-        self.pushed.lock().unwrap().push(payload.clone());
+        self.pushed.lock_safe().push(payload.clone());
         self.jobs
-            .lock()
-            .unwrap()
+            .lock_safe()
             .push_back((now() + delay.as_secs() as i64, payload));
         Ok(())
     }
     async fn pop(&self, queue: &str) -> Result<Option<Reserved>> {
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut jobs = self.jobs.lock_safe();
         let t = now();
         let idx = jobs.iter().position(|(at, p)| *at <= t && p.queue == queue);
         Ok(idx.and_then(|i| jobs.remove(i)).map(|(_, p)| Reserved {
@@ -151,23 +151,20 @@ impl QueueDriver for MemoryDriver {
     }
     async fn release(&self, job: &Reserved, delay: Duration) -> Result<()> {
         self.jobs
-            .lock()
-            .unwrap()
+            .lock_safe()
             .push_back((now() + delay.as_secs() as i64, job.payload.clone()));
         Ok(())
     }
     async fn fail(&self, job: &Reserved, error: &str) -> Result<()> {
         self.failed
-            .lock()
-            .unwrap()
+            .lock_safe()
             .push((job.payload.clone(), error.to_string()));
         Ok(())
     }
     async fn size(&self, queue: &str) -> Result<u64> {
         Ok(self
             .jobs
-            .lock()
-            .unwrap()
+            .lock_safe()
             .iter()
             .filter(|(_, p)| p.queue == queue)
             .count() as u64)
@@ -334,7 +331,7 @@ impl Queue {
     }
 
     pub fn driver(&self) -> Arc<dyn QueueDriver> {
-        self.driver.read().unwrap().clone()
+        self.driver.read_safe().clone()
     }
 
     /// Makes `J` runnable by workers. Call in a provider's `boot`.
@@ -346,8 +343,7 @@ impl Queue {
             })
         });
         self.runners
-            .write()
-            .unwrap()
+            .write_safe()
             .insert(J::NAME.to_string(), runner);
     }
 
@@ -374,7 +370,7 @@ impl Queue {
         job: J,
         delay: Duration,
     ) -> Result<()> {
-        if !self.runners.read().unwrap().contains_key(J::NAME) {
+        if !self.runners.read_safe().contains_key(J::NAME) {
             self.register::<J>();
         }
         let driver = self.driver();
@@ -391,7 +387,7 @@ impl Queue {
             return Ok(false);
         };
         job.payload.attempts += 1;
-        let runner = self.runners.read().unwrap().get(&job.payload.job).cloned();
+        let runner = self.runners.read_safe().get(&job.payload.job).cloned();
         let result = match runner {
             Some(run) => run(job.payload.data.clone(), app.clone()).await,
             None => Err(Error::msg(format!(
@@ -442,16 +438,15 @@ impl Queue {
     /// Swaps in an in-memory driver and records pushed jobs (for tests).
     pub fn fake(&self) -> Arc<MemoryDriver> {
         let fake = Arc::new(MemoryDriver::default());
-        *self.driver.write().unwrap() = fake.clone();
-        *self.fake.write().unwrap() = Some(fake.clone());
+        *self.driver.write_safe() = fake.clone();
+        *self.fake.write_safe() = Some(fake.clone());
         fake
     }
 
     /// Jobs of type `J` pushed while faked.
     pub fn pushed<J: Job>(&self) -> Vec<J> {
         self.fake
-            .read()
-            .unwrap()
+            .read_safe()
             .as_ref()
             .map(|f| {
                 f.pushed()

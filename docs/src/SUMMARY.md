@@ -15,4 +15,6 @@
 - [Service container and providers](container.md)
 - [Console and the `laxus` CLI](console.md)
 - [Testing](testing.md)
+- [Error codes](errors.md)
+- [Stability](stability.md)
 - [Limitations and roadmap](limitations.md)

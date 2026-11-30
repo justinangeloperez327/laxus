@@ -1,5 +1,6 @@
 //! Redis drivers against a real server. Run with:
 //! `LAXUS_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test -p laxus --features redis --test redis`
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 #![cfg(feature = "redis")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};

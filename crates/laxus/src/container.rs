@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::error::{Error, Result};
+use crate::sync::RwLockExt;
 
 type AnyArc = Arc<dyn Any + Send + Sync>;
 type Factory = Arc<dyn Fn(&Container) -> Result<AnyArc> + Send + Sync>;
@@ -40,8 +41,8 @@ impl Container {
         if self.frozen.load(Ordering::SeqCst) {
             panic!("cannot bind `{name}`: the container is frozen after boot");
         }
-        self.bindings.write().unwrap().insert(id, binding);
-        self.names.write().unwrap().insert(id, name);
+        self.bindings.write_safe().insert(id, binding);
+        self.names.write_safe().insert(id, name);
     }
 
     /// Registers an existing instance.
@@ -92,17 +93,14 @@ impl Container {
 
     /// Whether `T` has a binding.
     pub fn bound<T: ?Sized + 'static>(&self) -> bool {
-        self.bindings
-            .read()
-            .unwrap()
-            .contains_key(&TypeId::of::<T>())
+        self.bindings.read_safe().contains_key(&TypeId::of::<T>())
     }
 
     /// Resolves `T`.
     pub fn make<T: ?Sized + Send + Sync + 'static>(&self) -> Result<Arc<T>> {
         let id = TypeId::of::<T>();
         let (factory, cell) = {
-            let bindings = self.bindings.read().unwrap();
+            let bindings = self.bindings.read_safe();
             match bindings.get(&id) {
                 None => {
                     return Err(Error::Container(format!(
@@ -142,7 +140,7 @@ impl Container {
 
     /// Names of all bound types, sorted.
     pub fn bound_names(&self) -> Vec<&'static str> {
-        let mut v: Vec<_> = self.names.read().unwrap().values().copied().collect();
+        let mut v: Vec<_> = self.names.read_safe().values().copied().collect();
         v.sort();
         v
     }

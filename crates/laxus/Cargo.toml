@@ -15,6 +15,9 @@ mysql = ["sqlx/mysql"]
 smtp = ["dep:lettre"]
 redis = ["dep:redis"]
 
+[lints]
+workspace = true
+
 [dependencies]
 laxus-macros.workspace = true
 laxus-naming.workspace = true

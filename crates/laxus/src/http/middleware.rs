@@ -17,6 +17,7 @@ use super::wants_json;
 use crate::app::Application;
 use crate::error::{Error, ErrorKind, ErrorReport, Result};
 use crate::session::Session;
+use crate::sync::{MutexExt, RwLockExt};
 
 /// Route middleware. Register with `AppBuilder::middleware("name", m)`.
 #[async_trait]
@@ -63,33 +64,29 @@ pub struct MiddlewareRegistry {
 
 impl MiddlewareRegistry {
     pub fn register(&self, name: &str, m: Arc<dyn Middleware>) {
-        self.named.write().unwrap().insert(name.to_string(), m);
+        self.named.write_safe().insert(name.to_string(), m);
     }
 
     pub fn group(&self, name: &str, members: Vec<String>) {
-        self.groups
-            .write()
-            .unwrap()
-            .insert(name.to_string(), members);
+        self.groups.write_safe().insert(name.to_string(), members);
     }
 
     /// Adds middleware to the end of an existing group.
     pub fn append_to_group(&self, name: &str, member: &str) {
         self.groups
-            .write()
-            .unwrap()
+            .write_safe()
             .entry(name.to_string())
             .or_default()
             .push(member.to_string());
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn Middleware>> {
-        self.named.read().unwrap().get(name).cloned()
+        self.named.read_safe().get(name).cloned()
     }
 
     /// Expands group names recursively, removing duplicates (first wins).
     pub fn expand(&self, names: &[String]) -> Result<Vec<String>> {
-        let groups = self.groups.read().unwrap();
+        let groups = self.groups.read_safe();
         let mut out = vec![];
         fn walk(
             n: &str,
@@ -336,7 +333,7 @@ fn render_error(
         }
     }
     if json {
-        let mut body = serde_json::json!({ "message": report.message });
+        let mut body = serde_json::json!({ "message": report.message, "code": report.code });
         if let Some(errors) = &report.errors {
             body["errors"] = serde_json::to_value(errors).unwrap_or_default();
         }
@@ -436,7 +433,7 @@ impl Throttle {
             Err(poisoned) => poisoned.into_inner(),
         };
         if windows.len() >= THROTTLE_SWEEP_AT.min(self.max_keys) {
-            let mut last = self.last_sweep.lock().unwrap_or_else(|p| p.into_inner());
+            let mut last = self.last_sweep.lock_safe();
             if now.duration_since(*last) >= Duration::from_secs(1) || windows.len() >= self.max_keys
             {
                 windows.retain(|_, w| now.duration_since(w.start) < w.length);

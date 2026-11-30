@@ -66,7 +66,9 @@ impl Faker {
     }
 
     fn pick(&mut self, list: &[&str]) -> String {
-        list.choose(&mut self.rng).unwrap().to_string()
+        list.choose(&mut self.rng)
+            .map(|s| s.to_string())
+            .unwrap_or_default()
     }
 
     pub fn first_name(&mut self) -> String {
@@ -135,7 +137,15 @@ impl Faker {
         self.words(n).replace(' ', "-")
     }
 
+    /// A random element.
+    ///
+    /// # Panics
+    /// If `items` is empty.
+    #[allow(clippy::expect_used)]
     pub fn element<T: Clone>(&mut self, items: &[T]) -> T {
-        items.choose(&mut self.rng).expect("empty slice").clone()
+        items
+            .choose(&mut self.rng)
+            .expect("Faker::element needs a non-empty slice")
+            .clone()
     }
 }

@@ -573,7 +573,9 @@ builtin!(
     ),
     |app, args| {
         let path = app.storage_path("framework/down");
-        std::fs::create_dir_all(path.parent().unwrap())?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         std::fs::write(
             &path,
             args.get_one::<String>("secret")

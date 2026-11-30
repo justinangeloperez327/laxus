@@ -20,6 +20,7 @@ use crate::app::Application;
 use crate::db::Db;
 use crate::error::{Error, Result, ValidationErrors};
 use crate::http::Middleware;
+use crate::sync::MutexExt;
 
 pub type SessionMap = Map<String, Value>;
 
@@ -49,7 +50,7 @@ pub struct MemorySessionStore {
 #[async_trait]
 impl SessionStore for MemorySessionStore {
     async fn load(&self, id: &str) -> Result<Option<SessionMap>> {
-        let data = self.data.lock().unwrap();
+        let data = self.data.lock_safe();
         Ok(data
             .get(id)
             .filter(|(exp, _)| *exp > now_secs())
@@ -57,7 +58,7 @@ impl SessionStore for MemorySessionStore {
     }
     async fn save(&self, id: &str, data: &SessionMap, lifetime: Duration) -> Result<()> {
         let exp = now_secs() + lifetime.as_secs() as i64;
-        let mut map = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let mut map = self.data.lock_safe();
         // Sweep expired sessions as the table grows so memory stays bounded.
         if map.len() >= 1_024 && map.len().is_power_of_two() {
             let now = now_secs();
@@ -67,14 +68,11 @@ impl SessionStore for MemorySessionStore {
         Ok(())
     }
     async fn destroy(&self, id: &str) -> Result<()> {
-        self.data
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(id);
+        self.data.lock_safe().remove(id);
         Ok(())
     }
     async fn gc(&self) -> Result<u64> {
-        let mut map = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let mut map = self.data.lock_safe();
         let before = map.len();
         let now = now_secs();
         map.retain(|_, (e, _)| *e > now);
@@ -289,11 +287,11 @@ impl Session {
     }
 
     pub fn id(&self) -> String {
-        self.inner.lock().unwrap().id.clone()
+        self.inner.lock_safe().id.clone()
     }
 
     pub fn get_value(&self, key: &str) -> Option<Value> {
-        self.inner.lock().unwrap().data.get(key).cloned()
+        self.inner.lock_safe().data.get(key).cloned()
     }
 
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
@@ -307,24 +305,23 @@ impl Session {
 
     pub fn put(&self, key: &str, value: impl Serialize) {
         let v = serde_json::to_value(value).unwrap_or_default();
-        self.inner.lock().unwrap().data.insert(key.to_string(), v);
+        self.inner.lock_safe().data.insert(key.to_string(), v);
     }
 
     pub fn forget(&self, key: &str) {
-        self.inner.lock().unwrap().data.remove(key);
+        self.inner.lock_safe().data.remove(key);
     }
 
     /// Gets and removes a value.
     pub fn pull<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        let v = self.inner.lock().unwrap().data.remove(key);
+        let v = self.inner.lock_safe().data.remove(key);
         v.and_then(|v| serde_json::from_value(v).ok())
     }
 
     /// All non-internal values.
     pub fn all(&self) -> SessionMap {
         self.inner
-            .lock()
-            .unwrap()
+            .lock_safe()
             .data
             .iter()
             .filter(|(k, _)| !k.starts_with('_'))
@@ -341,7 +338,7 @@ impl Session {
     /// Stores `value` for the next request only.
     pub fn flash(&self, key: &str, value: impl Serialize) {
         let v = serde_json::to_value(value).unwrap_or_default();
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_safe();
         inner.data.insert(key.to_string(), v);
         let mut new = Self::list(&inner.data, FLASH_NEW);
         if !new.iter().any(|k| k == key) {
@@ -357,7 +354,7 @@ impl Session {
 
     /// Keeps the current flash data for one more request.
     pub fn reflash(&self) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_safe();
         let mut new = Self::list(&inner.data, FLASH_NEW);
         new.extend(Self::list(&inner.data, FLASH_OLD));
         inner.data.insert(FLASH_NEW.into(), serde_json::json!(new));
@@ -366,7 +363,7 @@ impl Session {
 
     /// Removes last request's flash data and marks this request's flash as old.
     pub(crate) fn age_flash(&self) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_safe();
         for k in Self::list(&inner.data, FLASH_OLD) {
             inner.data.remove(&k);
         }
@@ -391,13 +388,13 @@ impl Session {
 
     /// New session id, same data (call after login).
     pub fn regenerate(&self) {
-        self.inner.lock().unwrap().regenerate = true;
+        self.inner.lock_safe().regenerate = true;
         self.regenerate_token();
     }
 
     /// Clears all data and issues a new id (call on logout).
     pub fn invalidate(&self) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_safe();
         inner.data.clear();
         inner.invalidate = true;
     }
@@ -480,7 +477,7 @@ pub(crate) async fn start_session(
     let mut res = next.run(req).await;
 
     let (id, data) = {
-        let mut inner = session.inner.lock().unwrap();
+        let mut inner = session.inner.lock_safe();
         if inner.invalidate || inner.regenerate {
             let old = std::mem::replace(&mut inner.id, new_id());
             let store = mgr.store.clone();

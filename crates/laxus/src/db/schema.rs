@@ -269,7 +269,8 @@ impl Blueprint {
 
     fn add(&mut self, name: &str, kind: ColumnType) -> &mut ColumnDef {
         self.columns.push(ColumnDef::new(name, kind));
-        self.columns.last_mut().unwrap()
+        let last = self.columns.len() - 1;
+        &mut self.columns[last]
     }
 
     /// Auto-incrementing big integer primary key named `id`.

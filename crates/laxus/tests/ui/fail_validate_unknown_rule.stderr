@@ -1,4 +1,4 @@
-error: unknown validation rule `emial`
+error: LAX1101: unknown validation rule `emial`
  --> tests/ui/fail_validate_unknown_rule.rs:5:26
   |
 5 |     #[validate(required, emial)]

@@ -17,6 +17,7 @@ use crate::db::{Db, Model, Schema, Value};
 use crate::error::{Error, Result};
 use crate::http::Middleware;
 use crate::session::Session;
+use crate::sync::RwLockExt;
 
 const SESSION_KEY: &str = "_auth_id";
 
@@ -317,7 +318,7 @@ impl Gate {
         f: impl Fn(&U, &R) -> bool + Send + Sync + 'static,
     ) {
         let check: Check<U, R> = Arc::new(f);
-        self.checks.write().unwrap().insert(
+        self.checks.write_safe().insert(
             (ability.to_string(), TypeId::of::<U>(), TypeId::of::<R>()),
             Box::new(check),
         );
@@ -334,7 +335,7 @@ impl Gate {
 
     /// Whether `user` may perform `ability` on `resource` (undefined → false).
     pub fn allows<U: 'static, R: 'static>(&self, ability: &str, user: &U, resource: &R) -> bool {
-        let checks = self.checks.read().unwrap();
+        let checks = self.checks.read_safe();
         checks
             .get(&(ability.to_string(), TypeId::of::<U>(), TypeId::of::<R>()))
             .and_then(|b| b.downcast_ref::<Check<U, R>>())

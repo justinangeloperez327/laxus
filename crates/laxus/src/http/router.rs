@@ -13,6 +13,7 @@ use serde::Serialize;
 use super::middleware::{Middleware, MiddlewareParams};
 use crate::app::Application;
 use crate::error::{Error, Result};
+use crate::sync::MutexExt;
 
 struct RouteDef {
     method: String,
@@ -73,7 +74,7 @@ impl Router {
     }
 
     fn push(&mut self, method: &str, path: &str, endpoint: MethodRouter) -> RouteHandle {
-        let mut shared = self.shared.lock().unwrap();
+        let mut shared = self.shared.lock_safe();
         shared.routes.push(RouteDef {
             method: method.to_string(),
             path: join_path(&self.prefix, path),
@@ -157,7 +158,10 @@ impl Router {
             filter = Some(filter.map_or(f, |x| x.or(f)));
         }
         let label = methods.join("|").to_ascii_uppercase();
-        self.add(filter.expect("no methods given"), &label, path, handler)
+        // Calling `match_` with no methods is a programming error (like axum's own routing panics).
+        #[allow(clippy::expect_used)]
+        let filter = filter.expect("Router::match_ needs at least one method");
+        self.add(filter, &label, path, handler)
     }
 
     /// Renders a template: `r.view("/about", "pages.about")`.
@@ -181,16 +185,12 @@ impl Router {
     /// Serves files from `dir` under `url_prefix`.
     pub fn static_dir(&mut self, url_prefix: &str, dir: impl Into<std::path::PathBuf>) {
         let path = join_path(&self.prefix, url_prefix);
-        self.shared
-            .lock()
-            .unwrap()
-            .static_dirs
-            .push((path, dir.into()));
+        self.shared.lock_safe().static_dirs.push((path, dir.into()));
     }
 
     /// Handler for unmatched requests (default: `public/` files, then 404).
     pub fn fallback<H: Handler<T, ()>, T: 'static>(&mut self, handler: H) {
-        self.shared.lock().unwrap().fallback = Some(axum::routing::any(handler));
+        self.shared.lock_safe().fallback = Some(axum::routing::any(handler));
     }
 
     /// Starts a group with a path prefix.
@@ -261,7 +261,7 @@ impl Router {
     }
 
     pub(crate) fn build(self, app: &Application) -> Result<(axum::Router, RouteTable)> {
-        let shared = std::mem::take(&mut *self.shared.lock().unwrap());
+        let shared = std::mem::take(&mut *self.shared.lock_safe());
         let registry = app.middleware();
         let mut order: Vec<String> = vec![];
         let mut by_path: HashMap<String, MethodRouter> = HashMap::new();
@@ -304,8 +304,9 @@ impl Router {
         }
         let mut router = axum::Router::new();
         for path in order {
-            let endpoint = by_path.remove(&path).unwrap();
-            router = router.route(&path, endpoint);
+            if let Some(endpoint) = by_path.remove(&path) {
+                router = router.route(&path, endpoint);
+            }
         }
         for (url, dir) in shared.static_dirs {
             router = router.nest_service(&url, tower_http::services::ServeDir::new(dir));
@@ -363,14 +364,14 @@ pub struct RouteHandle {
 impl RouteHandle {
     /// Names the route (prefixed by enclosing `name()` groups).
     pub fn name(self, name: &str) -> Self {
-        self.shared.lock().unwrap().routes[self.index].name =
+        self.shared.lock_safe().routes[self.index].name =
             Some(format!("{}{name}", self.name_prefix));
         self
     }
 
     /// Adds middleware to this route only.
     pub fn middleware<I: IntoIterator<Item = S>, S: Into<String>>(self, names: I) -> Self {
-        let mut shared = self.shared.lock().unwrap();
+        let mut shared = self.shared.lock_safe();
         shared.routes[self.index]
             .middleware
             .extend(names.into_iter().map(Into::into));

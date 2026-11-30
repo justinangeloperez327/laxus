@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::Application;
 use crate::error::{Error, Result};
+use crate::sync::{MutexExt, RwLockExt};
 
 /// A fully-built email.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -77,14 +78,14 @@ pub struct ArrayTransport {
 
 impl ArrayTransport {
     pub fn sent(&self) -> Vec<Message> {
-        self.sent.lock().unwrap().clone()
+        self.sent.lock_safe().clone()
     }
 }
 
 #[async_trait]
 impl Transport for ArrayTransport {
     async fn send(&self, m: &Message) -> Result<()> {
-        self.sent.lock().unwrap().push(m.clone());
+        self.sent.lock_safe().push(m.clone());
         Ok(())
     }
 }
@@ -172,7 +173,7 @@ impl Mailer {
     }
 
     pub fn transport(&self) -> Arc<dyn Transport> {
-        self.transport.read().unwrap().clone()
+        self.transport.read_safe().clone()
     }
 
     /// Renders a mailable into a [`Message`] for `to`.
@@ -228,7 +229,7 @@ impl Mailer {
     /// Swaps in an [`ArrayTransport`] and returns it (for tests).
     pub fn fake(&self) -> Arc<ArrayTransport> {
         let fake = Arc::new(ArrayTransport::default());
-        *self.transport.write().unwrap() = fake.clone();
+        *self.transport.write_safe() = fake.clone();
         fake
     }
 }

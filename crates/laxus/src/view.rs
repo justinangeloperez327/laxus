@@ -20,6 +20,7 @@ use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::http::RouteTable;
 use crate::session::Session;
+use crate::sync::RwLockExt;
 use crate::translation::Translator;
 
 /// Owns the template environment.
@@ -178,16 +179,16 @@ impl ViewFactory {
     /// Renders a template with only the given context.
     pub fn render_template(&self, name: &str, ctx: Value) -> Result<String> {
         if self.reload {
-            self.env.write().unwrap().clear_templates();
+            self.env.write_safe().clear_templates();
         }
-        let env = self.env.read().unwrap();
+        let env = self.env.read_safe();
         let tmpl = env.get_template(&Self::template_name(name))?;
         Ok(tmpl.render(ctx)?)
     }
 
     /// Renders a template from a string (no file).
     pub fn render_str(&self, source: &str, ctx: Value) -> Result<String> {
-        Ok(self.env.read().unwrap().render_str(source, ctx)?)
+        Ok(self.env.read_safe().render_str(source, ctx)?)
     }
 }
 

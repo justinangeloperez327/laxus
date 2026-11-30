@@ -1,4 +1,5 @@
 //! Password reset tokens and email verification.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use laxus::auth::{
     CreatePasswordResetTokensTable, PasswordBroker, email_hash, mark_email_verified,

@@ -100,6 +100,25 @@ impl Error {
         }
     }
 
+    /// Stable error code, documented in the guide's error reference
+    /// (`docs/src/errors.md`). Codes never change meaning between versions.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Error::NotFound | Error::Database(sqlx::Error::RowNotFound) => "LAX4004",
+            Error::Unauthenticated => "LAX4001",
+            Error::Forbidden => "LAX4003",
+            Error::Validation { .. } => "LAX4022",
+            Error::Http(..) => "LAX4000",
+            Error::Database(_) => "LAX3001",
+            Error::Container(_) => "LAX2001",
+            Error::Config(_) => "LAX2002",
+            Error::View(_) => "LAX2003",
+            Error::Json(_) => "LAX2004",
+            Error::Io(_) => "LAX2005",
+            Error::Other(_) => "LAX9000",
+        }
+    }
+
     pub fn status(&self) -> StatusCode {
         match self {
             Error::NotFound => StatusCode::NOT_FOUND,
@@ -127,6 +146,8 @@ impl Error {
 #[derive(Debug, Clone)]
 pub struct ErrorReport {
     pub status: StatusCode,
+    /// Stable code from [`Error::code`].
+    pub code: &'static str,
     pub kind: ErrorKind,
     pub message: String,
     pub detail: String,
@@ -161,6 +182,7 @@ impl From<&Error> for ErrorReport {
         };
         ErrorReport {
             status: e.status(),
+            code: e.code(),
             kind,
             message: e.public_message(),
             detail: format!("{e:?}"),
@@ -179,5 +201,35 @@ impl IntoResponse for Error {
         let mut res = (report.status, report.message.clone()).into_response();
         res.extensions_mut().insert(Arc::new(report));
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Codes are part of the public contract: changing one is a breaking change.
+    #[test]
+    fn error_codes_are_stable() {
+        let cases: Vec<(Error, &str)> = vec![
+            (Error::NotFound, "LAX4004"),
+            (Error::Database(sqlx::Error::RowNotFound), "LAX4004"),
+            (Error::Unauthenticated, "LAX4001"),
+            (Error::Forbidden, "LAX4003"),
+            (Error::validation(ValidationErrors::new()), "LAX4022"),
+            (Error::http(429, "slow down"), "LAX4000"),
+            (Error::Database(sqlx::Error::PoolClosed), "LAX3001"),
+            (Error::Container("x".into()), "LAX2001"),
+            (Error::Config("x".into()), "LAX2002"),
+            (
+                Error::Json(serde_json::from_str::<u8>("x").unwrap_err()),
+                "LAX2004",
+            ),
+            (Error::Io(std::io::Error::other("x")), "LAX2005"),
+            (Error::msg("x"), "LAX9000"),
+        ];
+        for (e, code) in cases {
+            assert_eq!(e.code(), code, "{e:?}");
+        }
     }
 }

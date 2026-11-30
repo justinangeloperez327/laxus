@@ -8,6 +8,9 @@
 //! }
 //! ```
 
+// Test helpers fail by panicking, like `assert!`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -21,6 +24,7 @@ use tower::ServiceExt;
 use crate::app::{AppBuilder, Application};
 use crate::db::{Db, Value};
 use crate::session::SessionMap;
+use crate::sync::MutexExt;
 
 fn test_database_url() -> Option<String> {
     std::env::var("LAXUS_TEST_DATABASE_URL")
@@ -76,7 +80,7 @@ impl TestApp {
     }
 
     fn cookie_header(&self) -> Option<String> {
-        let jar = self.cookies.lock().unwrap();
+        let jar = self.cookies.lock_safe();
         (!jar.is_empty()).then(|| {
             jar.iter()
                 .map(|(k, v)| format!("{k}={v}"))
@@ -102,7 +106,7 @@ impl TestApp {
             let Ok(s) = v.to_str() else { continue };
             let first = s.split(';').next().unwrap_or_default();
             if let Some((k, val)) = first.split_once('=') {
-                let mut jar = self.cookies.lock().unwrap();
+                let mut jar = self.cookies.lock_safe();
                 if s.contains("Max-Age=0") || val.is_empty() {
                     jar.remove(k);
                 } else {
@@ -232,10 +236,7 @@ impl TestApp {
         data.insert("_auth_id".into(), user_id.into());
         mgr.store.save(&id, &data, mgr.lifetime).await.unwrap();
         let value = crate::session::cookie_value(&self.app, &id).unwrap();
-        self.cookies
-            .lock()
-            .unwrap()
-            .insert(mgr.cookie.clone(), value);
+        self.cookies.lock_safe().insert(mgr.cookie.clone(), value);
         self
     }
 
@@ -244,7 +245,7 @@ impl TestApp {
         let Some(mgr) = self.app.sessions() else {
             return SessionMap::new();
         };
-        let Some(raw) = self.cookies.lock().unwrap().get(&mgr.cookie).cloned() else {
+        let Some(raw) = self.cookies.lock_safe().get(&mgr.cookie).cloned() else {
             return SessionMap::new();
         };
         let id = raw

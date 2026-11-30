@@ -1,4 +1,5 @@
 //! Bounded memory, garbage collection and client-IP handling.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
 use std::time::Duration;

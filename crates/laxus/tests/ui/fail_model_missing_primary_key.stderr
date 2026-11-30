@@ -1,4 +1,4 @@
-error: model has no primary key field `id`
+error: LAX1013: model has no primary key field `id`
  --> tests/ui/fail_model_missing_primary_key.rs:4:8
   |
 4 | struct Post {

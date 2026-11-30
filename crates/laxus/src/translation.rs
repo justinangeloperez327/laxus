@@ -39,7 +39,9 @@ impl Translator {
                 if p.extension().and_then(|x| x.to_str()) != Some("toml") {
                     continue;
                 }
-                let group = p.file_stem().unwrap().to_string_lossy().to_string();
+                let Some(group) = p.file_stem().map(|g| g.to_string_lossy().to_string()) else {
+                    continue;
+                };
                 if let Ok(table) = std::fs::read_to_string(&p)
                     .unwrap_or_default()
                     .parse::<toml::Table>()

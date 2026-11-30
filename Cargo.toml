@@ -13,3 +13,13 @@ repository = "https://github.com/justinangeloperez327/laxus"
 laxus = { path = "crates/laxus", version = "0.1.0" }
 laxus-macros = { path = "crates/laxus-macros", version = "0.1.0" }
 laxus-naming = { path = "crates/laxus-naming", version = "0.1.0" }
+
+# Library crates opt in with `[lints] workspace = true` (see docs/LESSONS_FROM_GUNGNIR.md).
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# A panic in library code takes the whole server down; return errors instead.
+# Genuine invariants use `#[allow(clippy::expect_used)]` with a comment.
+unwrap_used = "deny"
+expect_used = "deny"

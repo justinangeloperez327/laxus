@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::error::Result;
+use crate::sync::MutexExt;
 
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
@@ -41,7 +42,7 @@ pub struct MemoryStore {
 #[async_trait]
 impl Store for MemoryStore {
     async fn get(&self, key: &str) -> Result<Option<Value>> {
-        let mut data = self.data.lock().unwrap();
+        let mut data = self.data.lock_safe();
         match data.get(key) {
             Some((Some(exp), _)) if *exp <= now() => {
                 data.remove(key);
@@ -53,7 +54,7 @@ impl Store for MemoryStore {
     }
     async fn put(&self, key: &str, value: Value, ttl: Option<Duration>) -> Result<()> {
         let exp = ttl.map(|t| now() + t.as_secs() as i64);
-        let mut data = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let mut data = self.data.lock_safe();
         // Sweep expired entries as the map grows so memory stays bounded.
         if data.len() >= 1_024 && data.len().is_power_of_two() {
             let t = now();
@@ -63,17 +64,17 @@ impl Store for MemoryStore {
         Ok(())
     }
     async fn prune(&self) -> Result<u64> {
-        let mut data = self.data.lock().unwrap_or_else(|p| p.into_inner());
+        let mut data = self.data.lock_safe();
         let before = data.len();
         let t = now();
         data.retain(|_, (e, _)| e.is_none_or(|e| e > t));
         Ok((before - data.len()) as u64)
     }
     async fn forget(&self, key: &str) -> Result<bool> {
-        Ok(self.data.lock().unwrap().remove(key).is_some())
+        Ok(self.data.lock_safe().remove(key).is_some())
     }
     async fn flush(&self) -> Result<()> {
-        self.data.lock().unwrap().clear();
+        self.data.lock_safe().clear();
         Ok(())
     }
 }

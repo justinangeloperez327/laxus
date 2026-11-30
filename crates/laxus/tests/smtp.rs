@@ -1,4 +1,5 @@
 //! The SMTP transport against a local SMTP server (feature `smtp`).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 #![cfg(feature = "smtp")]
 
 use std::sync::{Arc, Mutex};

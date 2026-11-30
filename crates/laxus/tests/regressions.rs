@@ -1,5 +1,6 @@
 //! Regression tests for bug classes from Gungnir's post-mortem
 //! (docs/LESSONS_FROM_GUNGNIR.md, section 4). Run on every database.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use laxus::prelude::*;
 use laxus::testing::TestApp;
@@ -326,4 +327,23 @@ async fn migration_defaults_round_trip_and_bad_values_are_rejected() {
         assert!(err.contains(&format!("invalid {kind} name")), "{err}");
     }
     schema.drop("defaults_probe").await.unwrap();
+}
+
+/// Stable error codes appear in JSON error responses.
+#[tokio::test]
+async fn json_errors_carry_stable_codes() {
+    let t = TestApp::new(Application::builder().without_env().api_routes(|r| {
+        r.get("/forbidden", || async {
+            Err::<String, _>(Error::Forbidden)
+        });
+    }))
+    .await;
+    t.get_json("/api/missing")
+        .await
+        .assert_not_found()
+        .assert_json_path("code", serde_json::json!("LAX4004"));
+    t.get_json("/api/forbidden")
+        .await
+        .assert_forbidden()
+        .assert_json_path("code", serde_json::json!("LAX4003"));
 }

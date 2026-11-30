@@ -1,4 +1,5 @@
 //! End-to-end tests of the framework through a real application.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

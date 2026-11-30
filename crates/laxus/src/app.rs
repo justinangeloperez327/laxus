@@ -30,6 +30,7 @@ use crate::session::{
     VerifyCsrfToken,
 };
 use crate::storage::{LocalDisk, Storage};
+use crate::sync::RwLockExt;
 use crate::translation::Translator;
 use crate::view::ViewFactory;
 
@@ -148,11 +149,17 @@ impl Application {
     }
 
     pub fn cache(&self) -> Arc<Cache> {
-        self.make::<Cache>().expect("cache service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<Cache>()
+            .expect("cache service is resolved at boot")
     }
 
     pub fn events(&self) -> Arc<EventBus> {
-        self.make::<EventBus>().expect("event service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<EventBus>()
+            .expect("event service is resolved at boot")
     }
 
     /// Dispatches an event to its listeners.
@@ -161,23 +168,38 @@ impl Application {
     }
 
     pub fn queue(&self) -> Arc<Queue> {
-        self.make::<Queue>().expect("queue service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<Queue>()
+            .expect("queue service is resolved at boot")
     }
 
     pub fn mail(&self) -> Arc<Mailer> {
-        self.make::<Mailer>().expect("mail service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<Mailer>()
+            .expect("mail service is resolved at boot")
     }
 
     pub fn storage(&self) -> Arc<Storage> {
-        self.make::<Storage>().expect("storage service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<Storage>()
+            .expect("storage service is resolved at boot")
     }
 
     pub fn gate(&self) -> Arc<Gate> {
-        self.make::<Gate>().expect("gate service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<Gate>()
+            .expect("gate service is resolved at boot")
     }
 
     pub fn translator(&self) -> Arc<Translator> {
-        self.make::<Translator>().expect("translator service")
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<Translator>()
+            .expect("translator service is resolved at boot")
     }
 
     pub fn views(&self) -> Result<Arc<ViewFactory>> {
@@ -195,7 +217,7 @@ impl Application {
     // ----- registries -----
 
     pub fn migrations(&self) -> Vec<Arc<dyn Migration>> {
-        self.inner.migrations.read().unwrap().clone()
+        self.inner.migrations.read_safe().clone()
     }
 
     pub fn migrator(&self) -> Result<Migrator> {
@@ -207,11 +229,11 @@ impl Application {
     }
 
     pub fn commands(&self) -> Vec<Arc<dyn Command>> {
-        self.inner.commands.read().unwrap().clone()
+        self.inner.commands.read_safe().clone()
     }
 
     pub fn schedule(&self) -> Schedule {
-        self.inner.schedule.read().unwrap().clone()
+        self.inner.schedule.read_safe().clone()
     }
 
     // ----- URLs -----
@@ -253,12 +275,14 @@ impl Application {
 
     /// The complete HTTP service (routes + global middleware).
     pub fn http(&self) -> axum::Router {
+        // `Application` values only exist after `build()` set the router.
+        #[allow(clippy::expect_used)]
         let routes = self
             .inner
             .router
             .get()
             .cloned()
-            .expect("router is not built");
+            .expect("router is set by build()");
         let limit = self.config().int("app.max_body_size", 8 * 1024 * 1024) as usize;
         let mut r = routes
             .layer(DefaultBodyLimit::max(limit))
@@ -513,10 +537,10 @@ impl AppBuilder {
             for p in &self.providers {
                 commands.extend(p.commands());
             }
-            *app.inner.commands.write().unwrap() = commands;
+            *app.inner.commands.write_safe() = commands;
         }
         {
-            let mut schedule = app.inner.schedule.write().unwrap();
+            let mut schedule = app.inner.schedule.write_safe();
             for f in &self.schedules {
                 f(&mut schedule);
             }
@@ -541,6 +565,15 @@ impl AppBuilder {
         let (axum_router, table) = router.build(&app)?;
         let _ = app.inner.routes.set(table);
         let _ = app.inner.router.set(axum_router);
+        // Resolve core services now so a misconfiguration (unknown driver,
+        // missing feature) fails at startup instead of inside a request.
+        app.make::<Cache>()?;
+        app.make::<EventBus>()?;
+        app.make::<Queue>()?;
+        app.make::<Mailer>()?;
+        app.make::<Storage>()?;
+        app.make::<Gate>()?;
+        app.make::<Translator>()?;
         app.container().freeze();
         Ok(app)
     }

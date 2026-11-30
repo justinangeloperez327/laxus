@@ -1,4 +1,5 @@
 //! Array form fields and multipart uploads through `Valid<T>`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use laxus::prelude::*;
 use laxus::testing::TestApp;

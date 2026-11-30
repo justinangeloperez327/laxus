@@ -10,6 +10,7 @@ use async_trait::async_trait;
 
 use crate::app::Application;
 use crate::error::Result;
+use crate::sync::{MutexExt, RwLockExt};
 
 /// Handles events of type `E`.
 #[async_trait]
@@ -39,14 +40,18 @@ impl EventBus {
     {
         let listener = Arc::new(listener);
         let erased: ErasedListener = Arc::new(move |event, app| {
-            let event = event.downcast_ref::<E>().expect("event type").clone();
+            // Listeners are stored under `TypeId::of::<E>()`, so the type always matches.
+            #[allow(clippy::expect_used)]
+            let event = event
+                .downcast_ref::<E>()
+                .expect("listener registered for this event type")
+                .clone();
             let listener = listener.clone();
             let app = app.clone();
             Box::pin(async move { listener.handle(&event, &app).await })
         });
         self.listeners
-            .write()
-            .unwrap()
+            .write_safe()
             .entry(TypeId::of::<E>())
             .or_default()
             .push(erased);
@@ -61,12 +66,16 @@ impl EventBus {
     {
         let f = Arc::new(f);
         let erased: ErasedListener = Arc::new(move |event, app| {
-            let event = event.downcast_ref::<E>().expect("event type").clone();
+            // Listeners are stored under `TypeId::of::<E>()`, so the type always matches.
+            #[allow(clippy::expect_used)]
+            let event = event
+                .downcast_ref::<E>()
+                .expect("listener registered for this event type")
+                .clone();
             Box::pin(f(event, app.clone()))
         });
         self.listeners
-            .write()
-            .unwrap()
+            .write_safe()
             .entry(TypeId::of::<E>())
             .or_default()
             .push(erased);
@@ -74,8 +83,7 @@ impl EventBus {
 
     pub fn has_listeners<E: 'static>(&self) -> bool {
         self.listeners
-            .read()
-            .unwrap()
+            .read_safe()
             .get(&TypeId::of::<E>())
             .is_some_and(|l| !l.is_empty())
     }
@@ -86,14 +94,13 @@ impl EventBus {
         app: &Application,
         event: E,
     ) -> Result<()> {
-        if let Some(recorded) = self.fake.lock().unwrap().as_mut() {
+        if let Some(recorded) = self.fake.lock_safe().as_mut() {
             recorded.push((type_name::<E>(), Arc::new(event)));
             return Ok(());
         }
         let listeners = self
             .listeners
-            .read()
-            .unwrap()
+            .read_safe()
             .get(&TypeId::of::<E>())
             .cloned()
             .unwrap_or_default();
@@ -105,14 +112,13 @@ impl EventBus {
 
     /// Records events instead of running listeners (for tests).
     pub fn fake(&self) {
-        *self.fake.lock().unwrap() = Some(vec![]);
+        *self.fake.lock_safe() = Some(vec![]);
     }
 
     /// Recorded events of type `E` (requires [`EventBus::fake`]).
     pub fn dispatched<E: Clone + 'static>(&self) -> Vec<E> {
         self.fake
-            .lock()
-            .unwrap()
+            .lock_safe()
             .as_ref()
             .map(|v| {
                 v.iter()

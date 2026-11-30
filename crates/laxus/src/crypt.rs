@@ -87,7 +87,10 @@ impl Encrypter {
 
     /// HMAC-SHA256 signature, URL-safe base64.
     pub fn sign(&self, data: &str) -> String {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("hmac key");
+        // HMAC accepts keys of any length, so this can't fail.
+        #[allow(clippy::expect_used)]
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("HMAC takes any key length");
         mac.update(data.as_bytes());
         URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
     }
@@ -97,7 +100,10 @@ impl Encrypter {
         let Ok(sig) = URL_SAFE_NO_PAD.decode(signature) else {
             return false;
         };
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("hmac key");
+        // HMAC accepts keys of any length, so this can't fail.
+        #[allow(clippy::expect_used)]
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("HMAC takes any key length");
         mac.update(data.as_bytes());
         mac.verify_slice(&sig).is_ok()
     }

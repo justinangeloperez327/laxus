@@ -28,7 +28,9 @@ impl Config {
                 if path.extension().and_then(|e| e.to_str()) != Some("toml") {
                     continue;
                 }
-                let name = path.file_stem().unwrap().to_string_lossy().to_string();
+                let Some(name) = path.file_stem().map(|n| n.to_string_lossy().to_string()) else {
+                    continue;
+                };
                 let text = std::fs::read_to_string(&path)?;
                 let table: Table = text
                     .parse()
@@ -37,7 +39,7 @@ impl Config {
             }
         }
         let mut value = Value::Table(root);
-        interpolate(&mut value);
+        interpolate(&mut value, &env_lookup);
         let Value::Table(root) = value else {
             unreachable!()
         };
@@ -46,12 +48,17 @@ impl Config {
         })
     }
 
-    /// Builds a config from a TOML string (handy in tests).
+    /// Builds a config from a TOML string, reading `${VAR}` from the environment.
     pub fn from_toml(text: &str) -> Result<Self> {
+        Self::from_toml_with(text, &env_lookup)
+    }
+
+    /// Like [`Config::from_toml`] with a custom variable lookup.
+    pub fn from_toml_with(text: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
         let mut value = Value::Table(text.parse().map_err(|e| Error::Config(format!("{e}")))?);
-        interpolate(&mut value);
+        interpolate(&mut value, lookup);
         let Value::Table(root) = value else {
-            unreachable!()
+            unreachable!("parsed as a table")
         };
         Ok(Self {
             root: Arc::new(root),
@@ -114,7 +121,10 @@ impl Config {
             if !entry.is_table() {
                 *entry = Value::Table(Table::new());
             }
-            cur = entry.as_table_mut().unwrap();
+            let Value::Table(table) = entry else {
+                unreachable!("replaced with a table above")
+            };
+            cur = table;
         }
         cur.insert(parts[parts.len() - 1].to_string(), value.into());
         Self {
@@ -137,22 +147,26 @@ pub fn env_or(key: &str, default: &str) -> String {
     env(key).unwrap_or_else(|| default.to_string())
 }
 
-fn interpolate(v: &mut Value) {
+fn env_lookup(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+fn interpolate(v: &mut Value, lookup: &dyn Fn(&str) -> Option<String>) {
     match v {
         Value::String(s) => {
-            if let Some(new) = interpolate_str(s) {
+            if let Some(new) = interpolate_str(s, lookup) {
                 *v = new;
             }
         }
-        Value::Array(a) => a.iter_mut().for_each(interpolate),
-        Value::Table(t) => t.iter_mut().for_each(|(_, v)| interpolate(v)),
+        Value::Array(a) => a.iter_mut().for_each(|v| interpolate(v, lookup)),
+        Value::Table(t) => t.iter_mut().for_each(|(_, v)| interpolate(v, lookup)),
         _ => {}
     }
 }
 
 /// Expands `${VAR}` / `${VAR:default}`. If the whole string is one placeholder the
 /// result is typed (bool / integer / float) when it parses as one.
-fn interpolate_str(s: &str) -> Option<Value> {
+fn interpolate_str(s: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Option<Value> {
     if !s.contains("${") {
         return None;
     }
@@ -172,8 +186,7 @@ fn interpolate_str(s: &str) -> Option<Value> {
             Some((n, d)) => (n, Some(d)),
             None => (expr, None),
         };
-        let val = std::env::var(name)
-            .ok()
+        let val = lookup(name)
             .or(default.map(str::to_string))
             .unwrap_or_default();
         out.push_str(&val);
@@ -202,9 +215,8 @@ mod tests {
 
     #[test]
     fn dotted_access_and_interpolation() {
-        // SAFETY: tests in this module don't read this variable concurrently.
-        unsafe { std::env::set_var("LAXUS_TEST_PORT", "8080") };
-        let c = Config::from_toml(
+        let env = |name: &str| (name == "LAXUS_TEST_PORT").then(|| "8080".to_string());
+        let c = Config::from_toml_with(
             r#"
             [app]
             name = "${LAXUS_TEST_MISSING:Laxus}"
@@ -212,6 +224,7 @@ mod tests {
             debug = "${LAXUS_TEST_DEBUG:true}"
             url = "http://localhost:${LAXUS_TEST_PORT}"
             "#,
+            &env,
         )
         .unwrap();
         assert_eq!(c.string("app.name", ""), "Laxus");

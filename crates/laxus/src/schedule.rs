@@ -141,7 +141,8 @@ impl Schedule {
             description: description.to_string(),
             expression: "* * * * *".into(),
         });
-        self.tasks.last_mut().unwrap()
+        let last = self.tasks.len() - 1;
+        &mut self.tasks[last]
     }
 
     pub fn tasks(&self) -> &[Task] {

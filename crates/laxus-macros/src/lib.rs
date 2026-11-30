@@ -11,10 +11,10 @@ fn named_fields(input: &DeriveInput) -> syn::Result<Vec<&syn::Field>> {
             Fields::Named(f) => Ok(f.named.iter().collect()),
             _ => Err(syn::Error::new_spanned(
                 input,
-                "expected a struct with named fields",
+                "LAX1001: expected a struct with named fields",
             )),
         },
-        _ => Err(syn::Error::new_spanned(input, "expected a struct")),
+        _ => Err(syn::Error::new_spanned(input, "LAX1001: expected a struct")),
     }
 }
 
@@ -57,12 +57,12 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                         .path
                         .get_ident()
                         .cloned()
-                        .ok_or_else(|| inner.error("expected a column name"))?;
+                        .ok_or_else(|| inner.error("LAX1004: expected a column name"))?;
                     fillable_idents.push(ident);
                     Ok(())
                 })?;
             } else {
-                return Err(meta.error("unknown model attribute"));
+                return Err(meta.error("LAX1002: unknown model attribute (expected table, primary_key, timestamps, soft_deletes or fillable)"));
             }
             Ok(())
         })?;
@@ -72,7 +72,12 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let mut column_types = vec![];
     let mut skipped = vec![];
     for f in named_fields(input)? {
-        let ident = f.ident.clone().unwrap();
+        let Some(ident) = f.ident.clone() else {
+            return Err(syn::Error::new_spanned(
+                f,
+                "LAX1001: expected a named field",
+            ));
+        };
         let mut skip = false;
         for attr in f.attrs.iter().filter(|a| a.path().is_ident("model")) {
             attr.parse_nested_meta(|meta| {
@@ -80,7 +85,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                     skip = true;
                     Ok(())
                 } else {
-                    Err(meta.error("unknown field attribute (expected `skip`)"))
+                    Err(meta.error("LAX1003: unknown field attribute (expected `skip`)"))
                 }
             })?;
         }
@@ -112,7 +117,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             return Err(syn::Error::new_spanned(
                 ident,
                 format!(
-                    "field `{n}` would generate `{name}::{constant}`, which collides with model metadata; \
+                    "LAX1010: field `{n}` would generate `{name}::{constant}`, which collides with model metadata; \
                      rename the field or mark it `#[model(skip)]`"
                 ),
             ));
@@ -122,9 +127,9 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         let f_name = f.to_string();
         if !col_names.contains(&f_name) {
             let msg = if skipped.iter().any(|s| *s == f_name) {
-                format!("`{f_name}` is marked `#[model(skip)]`, so it can't be fillable")
+                format!("LAX1012: `{f_name}` is marked `#[model(skip)]`, so it can't be fillable")
             } else {
-                format!("`fillable` lists `{f_name}`, which is not a column of `{name}`")
+                format!("LAX1011: `fillable` lists `{f_name}`, which is not a column of `{name}`")
             };
             return Err(syn::Error::new_spanned(f, msg));
         }
@@ -134,7 +139,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     if !col_names.contains(&pk) {
         return Err(syn::Error::new_spanned(
             name,
-            format!("model has no primary key field `{pk}`"),
+            format!("LAX1013: model has no primary key field `{pk}`"),
         ));
     }
     for required in timestamps
@@ -146,7 +151,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             return Err(syn::Error::new_spanned(
                 name,
                 format!(
-                    "`timestamps` requires the field `{required}: Option<String>` (or `Option<NaiveDateTime>`)"
+                    "LAX1014: `timestamps` requires the field `{required}: Option<String>` (or `Option<NaiveDateTime>`)"
                 ),
             ));
         }
@@ -154,7 +159,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     if soft_deletes && !col_names.iter().any(|c| c == "deleted_at") {
         return Err(syn::Error::new_spanned(
             name,
-            "`soft_deletes` requires the field `deleted_at: Option<String>` (or `Option<NaiveDateTime>`)",
+            "LAX1015: `soft_deletes` requires the field `deleted_at: Option<String>` (or `Option<NaiveDateTime>`)",
         ));
     }
 
@@ -260,9 +265,15 @@ fn lit_str(e: &Expr) -> syn::Result<String> {
     match e {
         Expr::Lit(l) => match &l.lit {
             Lit::Str(s) => Ok(s.value()),
-            other => Err(syn::Error::new_spanned(other, "expected a string")),
+            other => Err(syn::Error::new_spanned(
+                other,
+                "LAX1103: expected a string literal",
+            )),
         },
-        other => Err(syn::Error::new_spanned(other, "expected a string")),
+        other => Err(syn::Error::new_spanned(
+            other,
+            "LAX1103: expected a string literal",
+        )),
     }
 }
 
@@ -270,7 +281,12 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     let mut blocks = vec![];
     for f in named_fields(input)? {
-        let ident = f.ident.clone().unwrap();
+        let Some(ident) = f.ident.clone() else {
+            return Err(syn::Error::new_spanned(
+                f,
+                "LAX1001: expected a named field",
+            ));
+        };
         let field = ident.to_string().trim_start_matches("r#").to_string();
         let mut rules: Vec<Rule> = vec![];
         for attr in f.attrs.iter().filter(|a| a.path().is_ident("validate")) {
@@ -279,7 +295,7 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                     .path
                     .get_ident()
                     .cloned()
-                    .ok_or_else(|| meta.error("expected a rule name"))?;
+                    .ok_or_else(|| meta.error("LAX1102: expected a rule name"))?;
                 if meta.input.peek(syn::Token![=]) {
                     let expr: Expr = meta.value()?.parse()?;
                     rules.push(Rule::Value(key, expr));
@@ -301,7 +317,7 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             .iter()
             .any(|r| matches!(r, Rule::Flag(k) if k == "required"));
         let unknown = |rule: &Ident| {
-            syn::Error::new_spanned(rule, format!("unknown validation rule `{rule}`"))
+            syn::Error::new_spanned(rule, format!("LAX1101: unknown validation rule `{rule}`"))
         };
         let mut checks = vec![];
         for rule in &rules {
