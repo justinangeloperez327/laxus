@@ -170,10 +170,9 @@ async fn cross_origin_handshakes_are_refused() {
         req.headers_mut().insert("origin", origin.parse().unwrap());
         tokio_tungstenite::connect_async(req)
     };
-    let err = attempt("https://evil.example".into())
-        .await
-        .err()
-        .expect("cross-origin handshake accepted");
+    let Err(err) = attempt("https://evil.example".into()).await else {
+        panic!("cross-origin handshake accepted");
+    };
     assert!(err.to_string().contains("403"), "{err}");
     attempt(format!("http://{addr}"))
         .await
