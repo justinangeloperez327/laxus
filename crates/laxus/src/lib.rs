@@ -28,6 +28,7 @@ pub mod fake;
 pub mod http;
 mod logging;
 pub mod mail;
+pub mod notification;
 pub mod queue;
 #[cfg(feature = "redis")]
 pub mod redis;

@@ -27,6 +27,7 @@ Usable and tested in CI, but APIs may still change in any release.
 - Redis cache, session and queue drivers (feature `redis`)
 - Queues and the scheduler
 - Mail transports, including SMTP (feature `smtp`)
+- Notifications
 - Storage disks
 - Cache stores
 

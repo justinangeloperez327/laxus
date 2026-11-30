@@ -17,5 +17,5 @@ server. These gaps are known:
 - **Dev loop:** reload is a `cargo watch` restart, not hot patching.
 - Not published to crates.io yet; depend on the git repository.
 
-Planned next: S3 storage, notifications, WebSockets and broadcasting, API
-resources, and OpenAPI generation from routes and `Validate` structs.
+Planned next: S3 storage, WebSockets and broadcasting, API resources, and
+OpenAPI generation from routes and `Validate` structs.

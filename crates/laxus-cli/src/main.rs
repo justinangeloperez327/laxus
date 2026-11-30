@@ -64,6 +64,7 @@ GENERATORS (run inside a project; --force overwrites)
     make:policy <Name>       [--model Post]
     make:provider <Name>
     make:command <Name>      [--command=signature]
+    make:notification <Name> Mail/database notification (also make:notifications-table)
     make:test <Name>
     make:auth                Login, registration, dashboard and logout
     make:session-table       Migration for the database session driver

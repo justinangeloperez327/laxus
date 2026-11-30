@@ -1,4 +1,4 @@
-# Cache, events, queues, scheduling, mail and storage
+# Cache, events, queues, scheduling, mail, notifications and storage
 
 ## Cache
 
@@ -96,6 +96,33 @@ app.mail().queue(&app, &["ada@example.com"], &Welcome { name }).await?;   // via
 
 Mailers: `log` (default), `array` (tests) and `smtp` (enable the `smtp`
 feature; settings in `config/mail.toml`).
+
+## Notifications
+
+A notification goes to a model (usually a user) over one or more channels:
+`Channel::Mail`, `Channel::QueuedMail` and `Channel::Database` (an inbox
+stored in the `notifications` table; run `laxus make:notifications-table`).
+
+```rust,ignore
+impl Notifiable for User {
+    fn route_mail(&self) -> Option<String> { Some(self.email.clone()) }
+}
+
+// laxus make:notification InvoicePaid
+impl Notification for InvoicePaid {
+    fn via(&self) -> Vec<Channel> { vec![Channel::Mail, Channel::Database] }
+    fn to_mail(&self) -> Option<NotificationMail> {
+        Some(NotificationMail::text("Invoice paid", format!("We received {}.", self.amount)))
+    }
+    fn to_database(&self) -> serde_json::Value { json!({ "amount": self.amount }) }
+}
+
+app.notify(&user, &InvoicePaid { amount: 42 }).await?;
+
+let unread = Notifications::unread(&db, &user).await?;
+Notifications::mark_read(&db, &user, &unread[0].id).await?;   // scoped to the owner
+Notifications::mark_all_read(&db, &user).await?;
+```
 
 ## Storage
 

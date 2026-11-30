@@ -199,6 +199,15 @@ impl Application {
         });
     }
 
+    /// Sends a notification on its channels (see [`crate::notification`]).
+    pub async fn notify<N, T>(&self, notifiable: &N, notification: &T) -> Result<()>
+    where
+        N: crate::notification::Notifiable,
+        T: crate::notification::Notification + ?Sized,
+    {
+        crate::notification::send(self, notifiable, notification).await
+    }
+
     /// Dispatches an event to its listeners.
     pub async fn dispatch<E: Clone + Send + Sync + 'static>(&self, event: E) -> Result<()> {
         self.events().dispatch(self, event).await

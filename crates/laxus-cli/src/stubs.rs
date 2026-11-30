@@ -23,7 +23,31 @@ pub const STUBS: &[(&str, &str)] = &[
     ("provider", PROVIDER),
     ("command", COMMAND),
     ("test", TEST),
+    ("notification", NOTIFICATION),
 ];
+
+pub const NOTIFICATION: &str = r#"use laxus::notification::{Channel, Notification, NotificationMail};
+
+/// Send with `app.notify(&user, &{{class}} { .. }).await?` (the user model must
+/// implement `laxus::notification::Notifiable`).
+pub struct {{class}} {
+    pub message: String,
+}
+
+impl Notification for {{class}} {
+    fn via(&self) -> Vec<Channel> {
+        vec![Channel::Mail, Channel::Database]
+    }
+
+    fn to_mail(&self) -> Option<NotificationMail> {
+        Some(NotificationMail::text("{{title}}", self.message.clone()))
+    }
+
+    fn to_database(&self) -> laxus::serde_json::Value {
+        laxus::serde_json::json!({ "message": self.message })
+    }
+}
+"#;
 
 pub fn builtin(name: &str) -> &'static str {
     STUBS

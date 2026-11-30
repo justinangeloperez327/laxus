@@ -52,7 +52,7 @@ pub struct StorePost {
 | Validation | `#[derive(Validate)]` with 25+ rules including `unique`/`exists` and file rules; forms, JSON, multipart uploads, array fields |
 | Views | Jinja templates with `route()`, `csrf_field()`, `old()`, `error()`, `session()` |
 | Auth | sessions, Argon2 hashing, API tokens, gates and policies, password reset, email verification, `make:auth` scaffolding |
-| Services | cache, sessions and queues on memory/file/database/Redis, events, cron scheduler, mail (log/SMTP), storage disks, encryption, signed URLs |
+| Services | cache, sessions and queues on memory/file/database/Redis, events (sync or queued), cron scheduler, mail (log/SMTP), notifications (mail/database), storage disks, encryption, signed URLs |
 | Tooling | `laxus` CLI with 20 generators, `TestApp` HTTP testing with fakes |
 
 ## Repository

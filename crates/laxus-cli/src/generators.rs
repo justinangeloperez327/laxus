@@ -262,6 +262,18 @@ pub(super) fn generate(kind: &str, args: &Args) -> Res {
         "provider" => make_provider(&p, args),
         "command" => make_command(&p, args),
         "test" => make_test(&p, args),
+        "notification" => {
+            let (dir, name) = nested_dir(&p, "src/notifications", args, "notification")?;
+            let class = studly(&name);
+            let t = title(&class);
+            p.register("src/lib.rs", "pub mod notifications;")?;
+            make_simple(&p, &dir, "notification", &class, &[("title", &t)]).map(|_| ())
+        }
+        "notifications-table" => make_framework_table(
+            &p,
+            "create_notifications_table",
+            "laxus::notification::CreateNotificationsTable",
+        ),
         "auth" => make_auth(&p),
         "session-table" => make_framework_table(
             &p,
