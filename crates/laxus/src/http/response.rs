@@ -26,9 +26,14 @@ enum Target {
 
 /// A redirect response, optionally flashing data to the session.
 ///
-/// ```ignore
-/// Redirect::route("posts.show", [("post", id)]).with("status", "Post saved!")
-/// Redirect::back().with_errors(errors)
+/// ```no_run
+/// # use laxus::prelude::*;
+/// # fn f(id: i64, errors: ValidationErrors) -> (Redirect, Redirect) {
+/// # (
+/// Redirect::route("posts.show", [("post", id)]).with("status", "Post saved!"),
+/// Redirect::back().with_errors(errors),
+/// # )
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 #[must_use]

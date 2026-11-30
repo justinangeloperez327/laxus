@@ -44,8 +44,13 @@ where
 
 /// Wraps an async function as middleware.
 ///
-/// ```ignore
-/// middleware_fn(|req, next| async move { next.run(req).await })
+/// ```no_run
+/// # use laxus::http::middleware_fn;
+/// let log_requests = middleware_fn(|req, next| async move {
+///     println!("{} {}", req.method(), req.uri());
+///     next.run(req).await
+/// });
+/// # let _ = laxus::Application::builder().middleware_arc("log", log_requests);
 /// ```
 pub fn middleware_fn<F, Fut>(f: F) -> Arc<dyn Middleware>
 where

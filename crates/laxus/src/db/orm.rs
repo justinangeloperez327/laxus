@@ -19,12 +19,18 @@ pub fn now_string() -> String {
 
 /// A database-backed model.
 ///
-/// ```ignore
-/// #[derive(Model, Serialize, Default)]
+/// ```no_run
+/// # use laxus::prelude::*;
+/// #[derive(Debug, Clone, Default, Serialize, Model)]
 /// #[model(table = "posts", timestamps, soft_deletes, fillable(title, body))]
-/// pub struct Post { pub id: i64, pub title: String, pub body: String,
-///                   pub created_at: Option<String>, pub updated_at: Option<String>,
-///                   pub deleted_at: Option<String> }
+/// pub struct Post {
+///     pub id: i64,
+///     pub title: String,
+///     pub body: String,
+///     pub created_at: Option<String>,
+///     pub updated_at: Option<String>,
+///     pub deleted_at: Option<String>,
+/// }
 /// ```
 pub trait Model: Sized + Send + Sync + Unpin + 'static {
     const TABLE: &'static str;

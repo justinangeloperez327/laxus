@@ -17,14 +17,19 @@ use crate::sync::{MutexExt, RwLockExt};
 
 /// A queued job. Its fields are serialized with serde.
 ///
-/// ```ignore
+/// ```no_run
+/// use laxus::prelude::*;
+///
 /// #[derive(Serialize, Deserialize)]
 /// struct SendWelcomeEmail { user_id: i64 }
 ///
 /// #[async_trait]
 /// impl Job for SendWelcomeEmail {
 ///     const NAME: &'static str = "send_welcome_email";
-///     async fn handle(&self, app: &Application) -> Result<()> { ... }
+///     async fn handle(&self, app: &Application) -> Result<()> {
+///         let _db = app.db()?;
+///         Ok(())
+///     }
 /// }
 /// ```
 #[async_trait]

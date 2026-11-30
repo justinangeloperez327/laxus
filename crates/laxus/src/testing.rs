@@ -1,11 +1,16 @@
 //! HTTP and database testing helpers.
 //!
-//! ```ignore
+//! ```no_run
+//! use laxus::prelude::*;
+//! use laxus::testing::TestApp;
+//!
 //! #[tokio::test]
 //! async fn home_page() {
-//!     let t = TestApp::with_database(blog::app()).await;
+//!     let app = Application::builder().routes(|r| { r.get("/", || async { "Welcome" }); });
+//!     let t = TestApp::with_database(app).await;
 //!     t.get("/").await.assert_ok().assert_see("Welcome");
 //! }
+//! # fn main() {}
 //! ```
 
 // Test helpers fail by panicking, like `assert!`.

@@ -2,7 +2,7 @@
 //!
 //! A batteries-included, Laravel-inspired web framework for Rust.
 //!
-//! ```ignore
+//! ```no_run
 //! use laxus::prelude::*;
 //!
 //! async fn hello() -> &'static str { "Hello from Laxus" }

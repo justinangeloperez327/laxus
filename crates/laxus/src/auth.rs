@@ -40,10 +40,12 @@ fn dummy_hash() -> &'static str {
 
 /// The auth guard for the current request.
 ///
-/// ```ignore
-/// async fn dashboard(auth: Auth) -> Result<Html<String>> {
+/// ```no_run
+/// # use laxus::prelude::*;
+/// # #[derive(Debug, Clone, Default, Serialize, Model)] struct User { id: i64, name: String }
+/// async fn dashboard(auth: Auth, views: Views) -> Result<Html<String>> {
 ///     let user: User = auth.user_or_fail().await?;
-///     ...
+///     views.render("dashboard", context! { user })
 /// }
 /// ```
 #[derive(Clone)]

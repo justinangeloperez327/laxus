@@ -436,8 +436,12 @@ impl<'a> GroupBuilder<'a> {
 
 /// Handlers for a resource controller. Unset actions are not registered.
 ///
-/// ```ignore
+/// ```no_run
+/// # use laxus::prelude::*;
+/// # mod posts { use laxus::prelude::*; pub async fn index() -> &'static str { "" } pub async fn show(Path(_id): Path<i64>) -> &'static str { "" } }
+/// # fn routes(r: &mut Router) {
 /// r.resource("posts", Resource::new().index(posts::index).show(posts::show));
+/// # }
 /// ```
 #[derive(Default)]
 pub struct Resource {

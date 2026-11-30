@@ -165,12 +165,14 @@ impl Db {
 
     /// Runs `f` inside a transaction; commits on `Ok`, rolls back on `Err`.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # async fn f(db: laxus::db::Db) -> laxus::Result<()> {
     /// db.transaction(|db| async move {
     ///     db.table("accounts").where_("id", 1).decrement("balance", 10).await?;
     ///     db.table("accounts").where_("id", 2).increment("balance", 10).await?;
     ///     Ok(())
     /// }).await?;
+    /// # Ok(()) }
     /// ```
     pub async fn transaction<T, F, Fut>(&self, f: F) -> Result<T>
     where

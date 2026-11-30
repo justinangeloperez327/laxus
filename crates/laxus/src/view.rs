@@ -204,7 +204,9 @@ fn err(msg: &str) -> minijinja::Error {
 /// Extractor that renders templates with request data (CSRF token, errors,
 /// old input, flash/session values) already in the context.
 ///
-/// ```ignore
+/// ```no_run
+/// # use laxus::prelude::*;
+/// # #[derive(Debug, Clone, Default, Serialize, Model)] struct Post { id: i64, title: String }
 /// async fn index(views: Views, db: Db) -> Result<Html<String>> {
 ///     let posts = Post::all(&db).await?;
 ///     views.render("posts.index", context! { posts })

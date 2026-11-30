@@ -1,7 +1,9 @@
 //! Validation: `#[derive(Validate)]` request structs and the `Valid<T>` extractor
 //! (Laravel's Form Requests).
 //!
-//! ```ignore
+//! ```no_run
+//! use laxus::prelude::*;
+//!
 //! #[derive(Deserialize, Validate)]
 //! pub struct StorePost {
 //!     #[validate(required, min = 3, max = 255)]
@@ -9,7 +11,11 @@
 //!     #[validate(required, email, unique = "users,email")]
 //!     pub email: String,
 //! }
-//! async fn store(Valid(input): Valid<StorePost>) -> ... { }
+//!
+//! async fn store(Valid(input): Valid<StorePost>) -> Result<Redirect> {
+//!     println!("{}", input.title);
+//!     Ok(Redirect::back())
+//! }
 //! ```
 //!
 //! Rules: `required`, `email`, `url`, `min = n`, `max = n`, `numeric`, `integer`,

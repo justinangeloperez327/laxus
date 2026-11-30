@@ -18,8 +18,10 @@ const OPERATORS: &[&str] = &[
 
 /// Builds and runs SQL queries against one table.
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn f(db: laxus::db::Db) -> laxus::Result<()> {
 /// let rows = db.table("users").where_("active", true).order_by("name", "asc").limit(10).get().await?;
+/// # let _ = rows; Ok(()) }
 /// ```
 #[derive(Debug, Clone)]
 pub struct QueryBuilder {

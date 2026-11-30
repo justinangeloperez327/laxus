@@ -61,8 +61,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Db {
 /// Route model binding: loads `M` by the route parameter named `M::ROUTE_PARAM`
 /// (or the only/last parameter) and responds 404 when it does not exist.
 ///
-/// ```ignore
-/// async fn show(Bound(post): Bound<Post>) -> Json<Post> { Json(post) }
+/// ```no_run
+/// # use laxus::prelude::*;
+/// # #[derive(Debug, Clone, Default, Serialize, Model)] struct Post { id: i64, title: String }
+/// async fn show(Bound(post): Bound<Post>) -> Json<Post> {
+///     Json(post)
+/// }
 /// ```
 pub struct Bound<M>(pub M);
 

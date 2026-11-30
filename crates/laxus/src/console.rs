@@ -15,8 +15,12 @@ use crate::schedule::Action;
 
 /// A console command. Arguments are declared with clap in `configure`.
 ///
-/// ```ignore
+/// ```no_run
+/// use laxus::prelude::*;
+/// use laxus::clap::{self, ArgMatches};
+///
 /// struct SendEmails;
+///
 /// #[async_trait]
 /// impl Command for SendEmails {
 ///     fn name(&self) -> &str { "emails:send" }
@@ -24,7 +28,10 @@ use crate::schedule::Action;
 ///     fn configure(&self, cmd: clap::Command) -> clap::Command {
 ///         cmd.arg(clap::Arg::new("user").long("user"))
 ///     }
-///     async fn handle(&self, app: &Application, args: &ArgMatches) -> Result<()> { Ok(()) }
+///     async fn handle(&self, _app: &Application, args: &ArgMatches) -> Result<()> {
+///         println!("sending to {:?}", args.get_one::<String>("user"));
+///         Ok(())
+///     }
 /// }
 /// ```
 #[async_trait]

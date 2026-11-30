@@ -24,12 +24,14 @@ pub struct Message {
 
 /// Describes an email. Templates are rendered with the view factory.
 ///
-/// ```ignore
+/// ```no_run
+/// # use laxus::prelude::*;
 /// struct Welcome { name: String }
+///
 /// impl Mailable for Welcome {
 ///     fn subject(&self) -> String { format!("Welcome, {}!", self.name) }
-///     fn view(&self) -> Option<(&str, minijinja::Value)> {
-///         Some(("mail.welcome", minijinja::context! { name => self.name }))
+///     fn view(&self) -> Option<(&str, laxus::minijinja::Value)> {
+///         Some(("mail.welcome", context! { name => self.name.clone() }))
 ///     }
 /// }
 /// ```

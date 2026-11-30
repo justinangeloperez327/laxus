@@ -3,12 +3,15 @@
 //! Use `UploadedFile` (or `Option<UploadedFile>` / `Vec<UploadedFile>`) as a field
 //! of a `Valid<T>` struct:
 //!
-//! ```ignore
+//! ```no_run
+//! use laxus::prelude::*;
+//!
 //! #[derive(Deserialize, Validate)]
 //! struct UpdateAvatar {
-//!     #[validate(required, image, max = 2048)]   // max in kilobytes
+//!     #[validate(required, image, max = 2048)] // max in kilobytes
 //!     avatar: UploadedFile,
 //! }
+//!
 //! async fn update(app: Application, Valid(input): Valid<UpdateAvatar>) -> Result<String> {
 //!     let path = input.avatar.store(&*app.storage().disk("public")?, "avatars").await?;
 //!     Ok(path)
