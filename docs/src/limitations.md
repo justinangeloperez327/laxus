@@ -10,12 +10,12 @@ server. These gaps are known:
 - **ORM:** relations are explicit method calls (`has_many`, `belongs_to`, …);
   eager loading returns tuples instead of filling fields. Columns are strings,
   not a typed DSL.
-- **Drivers:** no S3 disk; the rate limiter is per process.
+- **Drivers:** no S3 disk; the rate limiter and broadcasting are per process.
 - **Mail:** SMTP STARTTLS and authentication aren't exercised by the tests
   (the test server is plain SMTP).
 - **Auth:** no two-factor authentication.
 - **Dev loop:** reload is a `cargo watch` restart, not hot patching.
 - Not published to crates.io yet; depend on the git repository.
 
-Planned next: S3 storage, WebSockets and broadcasting, API resources, and
-OpenAPI generation from routes and `Validate` structs.
+Planned next: S3 storage, API resources, a shared bus for multi-instance
+broadcasting, and OpenAPI generation from routes and `Validate` structs.

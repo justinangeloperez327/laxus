@@ -135,6 +135,7 @@ fn register_cache_events_queue(app: &Application, c: &Container, config: &Config
 
     c.instance(Arc::new(EventBus::default()));
     c.instance(Arc::new(Gate::default()));
+    c.instance(Arc::new(crate::broadcast::Broadcaster::default()));
 
     let cfg = config.clone();
     c.singleton::<Queue, _>(move |c| {

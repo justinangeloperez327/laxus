@@ -246,6 +246,7 @@ impl AppBuilder {
         app.make::<Mailer>()?;
         app.make::<Storage>()?;
         app.make::<Gate>()?;
+        app.make::<crate::broadcast::Broadcaster>()?;
         app.make::<Translator>()?;
         app.container().freeze();
         Ok(app)

@@ -124,6 +124,39 @@ Notifications::mark_read(&db, &user, &unread[0].id).await?;   // scoped to the o
 Notifications::mark_all_read(&db, &user).await?;
 ```
 
+## WebSockets and broadcasting
+
+Any route can upgrade to a WebSocket with axum's extractor, re-exported as
+`laxus::http::ws`:
+
+```rust,ignore
+r.get("/echo", |ws: WebSocketUpgrade| async move {
+    ws.on_upgrade(|mut socket| async move {
+        while let Some(Ok(Message::Text(t))) = socket.recv().await {
+            let _ = socket.send(Message::Text(t)).await;
+        }
+    })
+});
+```
+
+For pushing events to browsers, register the broadcasting endpoint and
+publish to channels:
+
+```rust,ignore
+r.broadcasting("/broadcasting");                          // in web routes
+
+app.broadcast().authorize("private-orders.{id}", |user_id, p| {
+    user_id.is_some()                                      // look up ownership here
+});                                                        // in boot()
+
+app.broadcast().publish("orders.5", "status", json!({ "status": "shipped" }))?;
+```
+
+Clients send `{"action":"subscribe","channel":"orders.5"}` and receive
+`{"channel","event","data"}` messages. Channels starting with `private-`
+need a matching `authorize` rule (the session's user is passed in), and
+handshakes from other origins are refused. Delivery is per process.
+
 ## Storage
 
 ```rust,ignore

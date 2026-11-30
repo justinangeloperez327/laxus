@@ -234,6 +234,14 @@ impl Application {
             .expect("storage service is resolved at boot")
     }
 
+    /// In-process broadcasting to WebSocket clients.
+    pub fn broadcast(&self) -> Arc<crate::broadcast::Broadcaster> {
+        // Resolved during `build()`, so this can't fail afterwards.
+        #[allow(clippy::expect_used)]
+        self.make::<crate::broadcast::Broadcaster>()
+            .expect("broadcaster is resolved at boot")
+    }
+
     pub fn gate(&self) -> Arc<Gate> {
         // Resolved during `build()`, so this can't fail afterwards.
         #[allow(clippy::expect_used)]

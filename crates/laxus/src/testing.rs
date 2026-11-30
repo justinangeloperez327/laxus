@@ -84,7 +84,8 @@ impl TestApp {
         self.app.db().expect("database")
     }
 
-    fn cookie_header(&self) -> Option<String> {
+    /// The `Cookie` header the next request would send (e.g. for a WebSocket client).
+    pub fn cookie_header(&self) -> Option<String> {
         let jar = self.cookies.lock_safe();
         (!jar.is_empty()).then(|| {
             jar.iter()

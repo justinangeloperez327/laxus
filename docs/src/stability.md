@@ -28,6 +28,7 @@ Usable and tested in CI, but APIs may still change in any release.
 - Queues and the scheduler
 - Mail transports, including SMTP (feature `smtp`)
 - Notifications
+- WebSockets and broadcasting
 - Storage disks
 - Cache stores
 

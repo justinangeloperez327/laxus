@@ -199,6 +199,12 @@ impl Router {
         })
     }
 
+    /// The broadcasting WebSocket endpoint (see [`crate::broadcast`]).
+    pub fn broadcasting(&mut self, path: &str) -> RouteHandle {
+        self.get(path, crate::broadcast::socket)
+            .name("broadcasting")
+    }
+
     /// Serves files from `dir` under `url_prefix`.
     pub fn static_dir(&mut self, url_prefix: &str, dir: impl Into<std::path::PathBuf>) {
         let path = join_path(&self.prefix, url_prefix);

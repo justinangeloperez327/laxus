@@ -16,6 +16,7 @@ extern crate self as laxus;
 
 pub mod app;
 pub mod auth;
+pub mod broadcast;
 pub mod cache;
 pub mod config;
 pub mod console;
