@@ -51,7 +51,7 @@ PROJECT
 
 GENERATORS (run inside a project; --force overwrites)
     make:model <Name>        -m migration, -f factory, -s seeder, -c controller, -a all, --api
-    make:controller <Name>   --resource, --api [--model Post]
+    make:controller <Name>   --resource, --api [--model Post]; Admin/PostController for subfolders
     make:migration <name>    --create=<table>, --table=<table> (inferred from create_x_table / add_y_to_x_table)
     make:seeder <Name>
     make:factory <Name>      [--model Post]
@@ -115,6 +115,30 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_names() {
+        let a = Args::parse(&["Admin/Reports/SalesController".to_string()]);
+        assert_eq!(
+            a.nested_name("controller").unwrap(),
+            (
+                vec!["Admin".to_string(), "Reports".to_string()],
+                "SalesController".to_string()
+            )
+        );
+        for bad in ["Admin//Post", "../Post", "Admin/1Post", "/Post", "Admin/"] {
+            assert!(
+                Args::parse(&[bad.to_string()]).nested_name("x").is_err(),
+                "{bad:?}"
+            );
+        }
+        assert!(
+            Args::parse(&["Admin/Post".to_string()])
+                .name("model")
+                .is_err(),
+            "flat generators reject folders"
+        );
+    }
 
     #[test]
     fn rejects_names_that_cannot_be_identifiers() {

@@ -16,6 +16,15 @@ Built-in app commands: `serve`, `list`, `about`, `route:list [--json]`,
 `migrate:status`, `db:seed`, `queue:work`, `schedule:run`, `schedule:work`,
 `schedule:list`, `key:generate`, `down`, `up`, `cache:clear`.
 
+## Generators and subfolders
+
+Controllers, middleware, requests, events, listeners, jobs, mail and policies
+accept subfolders: `laxus make:controller Admin/PostController --resource`
+writes `src/http/controllers/admin/post_controller.rs` and registers
+`pub mod admin;` and `pub mod post_controller;`. A listener for a nested event
+takes the same path: `make:listener Orders/NotifyBuyer --event Orders/Paid`.
+Models, migrations, seeders, factories, providers and commands stay flat.
+
 ## Writing commands
 
 `laxus make:command SendDigest --command=digest:send`:

@@ -68,15 +68,42 @@ impl Args {
             .first()
             .cloned()
             .ok_or_else(|| format!("missing {what} name"))?;
-        let valid = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-        if !valid {
+        if name.contains('/') {
             return Err(format!(
-                "invalid {what} name `{name}`: use letters, digits, `_` and `-`, starting with a letter (subfolders aren't supported)"
+                "`make:{what}` doesn't support subfolders (`{name}`)"
             ));
         }
+        check_segment(what, &name, &name)?;
         Ok(name)
+    }
+
+    /// Like [`Args::name`], allowing subfolders: `Admin/Post` → `(["Admin"], "Post")`.
+    pub(super) fn nested_name(&self, what: &str) -> Res<(Vec<String>, String)> {
+        let name = self
+            .positional
+            .first()
+            .cloned()
+            .ok_or_else(|| format!("missing {what} name"))?;
+        let mut parts: Vec<String> = name.split('/').map(str::to_string).collect();
+        for part in &parts {
+            check_segment(what, &name, part)?;
+        }
+        let leaf = parts.pop().unwrap_or_default();
+        Ok((parts, leaf))
+    }
+}
+
+/// A name part must become a Rust identifier and a file name.
+fn check_segment(what: &str, name: &str, part: &str) -> Res {
+    let valid = part.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "invalid {what} name `{name}`: use letters, digits, `_` and `-`, starting with a letter"
+        ))
     }
 }

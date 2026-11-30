@@ -14,8 +14,6 @@ server. These gaps are known:
 - **Mail:** SMTP STARTTLS and authentication aren't exercised by the tests
   (the test server is plain SMTP).
 - **Auth:** no two-factor authentication.
-- **Generators:** names are plain identifiers; subfolders such as
-  `make:controller Admin/Post` aren't supported yet.
 - **Dev loop:** reload is a `cargo watch` restart, not hot patching.
 - Not published to crates.io yet; depend on the git repository.
 

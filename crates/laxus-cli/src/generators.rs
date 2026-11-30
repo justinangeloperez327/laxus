@@ -5,8 +5,22 @@ use super::*;
 
 // ------------------------------------------------------------- generators
 
+/// Creates the folders for `Admin/Post`-style names, registering `pub mod`
+/// at each level, and returns `(directory, leaf name)`.
+fn nested_dir(p: &Project, base: &str, args: &Args, what: &str) -> Res<(String, String)> {
+    let (dirs, leaf) = args.nested_name(what)?;
+    let mut dir = base.to_string();
+    for d in dirs {
+        let module = snake(&d);
+        p.register(&format!("{dir}/mod.rs"), &format!("pub mod {module};"))?;
+        dir = format!("{dir}/{module}");
+    }
+    Ok((dir, leaf))
+}
+
 pub(super) fn make_controller(p: &Project, args: &Args) -> Res {
-    let base = strip_suffix(&args.name("controller")?, "Controller");
+    let (dir, name) = nested_dir(p, "src/http/controllers", args, "controller")?;
+    let base = strip_suffix(&name, "Controller");
     let module = format!("{}_controller", snake(&base));
     let route = plural(&snake(&base));
     let param = snake(&base);
@@ -31,8 +45,8 @@ pub(super) fn make_controller(p: &Project, args: &Args) -> Res {
             ("view", "welcome"),
         ],
     );
-    p.create(&format!("src/http/controllers/{module}.rs"), &src)?;
-    p.register("src/http/controllers/mod.rs", &format!("pub mod {module};"))
+    p.create(&format!("{dir}/{module}.rs"), &src)?;
+    p.register(&format!("{dir}/mod.rs"), &format!("pub mod {module};"))
 }
 
 pub(super) fn make_model(p: &Project, args: &Args) -> Res {
@@ -228,8 +242,9 @@ pub(super) fn make_simple(
 
 pub(super) fn generate(kind: &str, args: &Args) -> Res {
     let p = Project::find(args.has(&["force"]))?;
-    let simple = |dir: &str, stub: &str, what: &str| -> Res {
-        make_simple(&p, dir, stub, &studly(&args.name(what)?), &[]).map(|_| ())
+    let simple = |base: &str, stub: &str, what: &str| -> Res {
+        let (dir, name) = nested_dir(&p, base, args, what)?;
+        make_simple(&p, &dir, stub, &studly(&name), &[]).map(|_| ())
     };
     match kind {
         "controller" => make_controller(&p, args),
@@ -280,29 +295,28 @@ fn make_factory(p: &Project, args: &Args) -> Res {
 }
 
 fn make_middleware(p: &Project, args: &Args) -> Res {
-    let class = studly(&args.name("middleware")?);
+    let (dir, name) = nested_dir(p, "src/http/middleware", args, "middleware")?;
+    let class = studly(&name);
     let alias = snake(&class).replace('_', "-");
-    make_simple(
-        p,
-        "src/http/middleware",
-        "middleware",
-        &class,
-        &[("alias", &alias)],
-    )
-    .map(|_| ())
+    make_simple(p, &dir, "middleware", &class, &[("alias", &alias)]).map(|_| ())
 }
 
 fn make_listener(p: &Project, args: &Args) -> Res {
-    let class = studly(&args.name("listener")?);
-    let event = studly(
-        &args
-            .value("event")
-            .ok_or("make:listener needs --event=<EventName>")?,
-    );
-    let event_module = snake(&event);
+    let (dir, name) = nested_dir(p, "src/listeners", args, "listener")?;
+    let class = studly(&name);
+    // `--event Orders/Paid` → `Paid` in `crate::events::orders::paid`
+    let event_arg = args
+        .value("event")
+        .ok_or("make:listener needs --event=<EventName>")?;
+    let mut parts: Vec<String> = event_arg.split('/').map(snake).collect();
+    let event = studly(event_arg.rsplit('/').next().unwrap_or(&event_arg));
+    if let Some(last) = parts.last_mut() {
+        *last = snake(&event);
+    }
+    let event_module = parts.join("::");
     make_simple(
         p,
-        "src/listeners",
+        &dir,
         "listener",
         &class,
         &[("event", &event), ("event_module", &event_module)],
@@ -311,15 +325,16 @@ fn make_listener(p: &Project, args: &Args) -> Res {
 }
 
 fn make_mail(p: &Project, args: &Args) -> Res {
-    let class = studly(&args.name("mail")?);
+    let (dir, name) = nested_dir(p, "src/mail", args, "mail")?;
+    let class = studly(&name);
     let t = title(&class);
-    let module = make_simple(p, "src/mail", "mail", &class, &[("title", &t)])?;
+    let module = make_simple(p, &dir, "mail", &class, &[("title", &t)])?;
     let view = p.stub("mail.view", &[("title", &t)]);
     p.create(&format!("resources/views/mail/{module}.html"), &view)
 }
 
 fn make_policy(p: &Project, args: &Args) -> Res {
-    let name = args.name("policy")?;
+    let (dir, name) = nested_dir(p, "src/policies", args, "policy")?;
     let class = format!("{}Policy", strip_suffix(&name, "Policy"));
     let model = args
         .value("model")
@@ -328,7 +343,7 @@ fn make_policy(p: &Project, args: &Args) -> Res {
     let var = snake(&model);
     make_simple(
         p,
-        "src/policies",
+        &dir,
         "policy",
         &class,
         &[("model", &model), ("model_var", &var)],
