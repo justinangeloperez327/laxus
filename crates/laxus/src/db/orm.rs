@@ -40,6 +40,16 @@ pub trait Model: Sized + Send + Sync + Unpin + 'static {
     fn to_values(&self) -> Vec<(&'static str, Value)>;
     fn set_column(&mut self, column: &str, value: Value) -> Result<()>;
 
+    /// Sets several columns, all or nothing: if any value fails to convert,
+    /// the model is left unchanged. `#[derive(Model)]` implements this
+    /// atomically; the default applies one by one.
+    fn set_columns(&mut self, values: Vec<(&str, Value)>) -> Result<()> {
+        for (c, v) in values {
+            self.set_column(c, v)?;
+        }
+        Ok(())
+    }
+
     /// Value of one column.
     fn column(&self, name: &str) -> Value {
         self.to_values()
@@ -89,14 +99,14 @@ pub trait Model: Sized + Send + Sync + Unpin + 'static {
         }
     }
 
-    /// Mass-assigns `FILLABLE` columns from JSON input.
+    /// Mass-assigns `FILLABLE` columns from JSON input. All or nothing: if any
+    /// value can't be converted, no field changes.
     fn fill(&mut self, input: &serde_json::Map<String, serde_json::Value>) -> Result<()> {
-        for col in Self::FILLABLE {
-            if let Some(v) = input.get(*col) {
-                self.set_column(col, Value::from_json(v))?;
-            }
-        }
-        Ok(())
+        let values: Vec<(&str, Value)> = Self::FILLABLE
+            .iter()
+            .filter_map(|col| input.get(*col).map(|v| (*col, Value::from_json(v))))
+            .collect();
+        self.set_columns(values)
     }
 
     /// Inserts or updates the model (touching timestamps when enabled).
@@ -189,7 +199,9 @@ pub trait Model: Sized + Send + Sync + Unpin + 'static {
 
     /// `posts.user_id = self.id`
     fn has_many<R: Model>(&self, db: &Db, foreign_key: &str) -> ModelQuery<R> {
-        R::query(db).where_(&format!("{}.{foreign_key}", R::TABLE), self.key())
+        R::query(db)
+            .where_(&format!("{}.{foreign_key}", R::TABLE), self.key())
+            .constrained()
     }
 
     fn has_one<R: Model>(&self, db: &Db, foreign_key: &str) -> ModelQuery<R> {
@@ -198,10 +210,12 @@ pub trait Model: Sized + Send + Sync + Unpin + 'static {
 
     /// `users.id = self.user_id`
     fn belongs_to<R: Model>(&self, db: &Db, foreign_key: &str) -> ModelQuery<R> {
-        R::query(db).where_(
-            &format!("{}.{}", R::TABLE, R::PRIMARY_KEY),
-            self.column(foreign_key),
-        )
+        R::query(db)
+            .where_(
+                &format!("{}.{}", R::TABLE, R::PRIMARY_KEY),
+                self.column(foreign_key),
+            )
+            .constrained()
     }
 
     /// Many-to-many through `pivot` (`post_tag.post_id`, `post_tag.tag_id`).
@@ -220,6 +234,7 @@ pub trait Model: Sized + Send + Sync + Unpin + 'static {
                 &format!("{}.{}", R::TABLE, R::PRIMARY_KEY),
             )
             .where_(&format!("{pivot}.{foreign_key}"), self.key())
+            .constrained()
     }
 
     /// Inserts pivot rows linking this model to `ids`.
@@ -312,6 +327,9 @@ enum Trashed {
 pub struct ModelQuery<M> {
     builder: QueryBuilder,
     trashed: Trashed,
+    /// Leading WHERE clauses that belong to the query itself (relation
+    /// constraints); the user's clauses after them are grouped in parentheses.
+    fixed: usize,
     _m: PhantomData<fn() -> M>,
 }
 
@@ -320,6 +338,7 @@ impl<M> Clone for ModelQuery<M> {
         Self {
             builder: self.builder.clone(),
             trashed: self.trashed,
+            fixed: self.fixed,
             _m: PhantomData,
         }
     }
@@ -337,8 +356,16 @@ impl<M: Model> ModelQuery<M> {
         Self {
             builder,
             trashed: Trashed::Without,
+            fixed: 0,
             _m: PhantomData,
         }
+    }
+
+    /// Marks the conditions added so far as fixed constraints (used by
+    /// relationships): later `or_where` calls can't widen them.
+    pub fn constrained(mut self) -> Self {
+        self.fixed = self.builder.where_count();
+        self
     }
 
     fn map(mut self, f: impl FnOnce(QueryBuilder) -> QueryBuilder) -> Self {
@@ -446,10 +473,16 @@ impl<M: Model> ModelQuery<M> {
     /// The builder with global scopes (soft deletes) applied.
     pub fn to_builder(&self) -> QueryBuilder {
         let col = format!("{}.deleted_at", M::TABLE);
+        let scoped = M::SOFT_DELETES && self.trashed != Trashed::With;
+        let builder = if scoped || self.fixed > 0 {
+            self.builder.clone().group_wheres_from(self.fixed)
+        } else {
+            self.builder.clone()
+        };
         match (M::SOFT_DELETES, self.trashed) {
-            (true, Trashed::Without) => self.builder.clone().where_null(&col),
-            (true, Trashed::Only) => self.builder.clone().where_not_null(&col),
-            _ => self.builder.clone(),
+            (true, Trashed::Without) => builder.where_null(&col),
+            (true, Trashed::Only) => builder.where_not_null(&col),
+            _ => builder,
         }
     }
 

@@ -44,6 +44,14 @@ Redis cache/session/queue drivers, multipart uploads and array form fields,
 password reset and email verification (framework + `make:auth`), and an SMTP
 transport test.
 
+**Fixed from Gungnir's post-mortem** (`docs/LESSONS_FROM_GUNGNIR.md`, with
+regression tests in `crates/laxus/tests/regressions.rs` and `tests/ui`):
+soft-delete and relationship scopes now survive `or_where`; table naming
+lives in one crate (`laxus-naming`) with a table-driven test; `fill()` is
+all-or-nothing; migration defaults reject NaN/infinity, escape per driver,
+and identifiers are validated; `#[derive(Model)]` rejects metadata
+collisions and unknown `fillable` columns, with `trybuild` tests.
+
 **Not done yet** (tracked in `docs/src/limitations.md`): S3 disk, nested form
 keys, per-item validation for arrays, bcrypt, queued listeners, benchmarks,
 and the crates.io release.

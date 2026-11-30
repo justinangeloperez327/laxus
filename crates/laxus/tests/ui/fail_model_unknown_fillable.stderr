@@ -1,0 +1,5 @@
+error: `fillable` lists `bdoy`, which is not a column of `Post`
+ --> tests/ui/fail_model_unknown_fillable.rs:4:25
+  |
+4 | #[model(fillable(title, bdoy))]
+  |                         ^^^^

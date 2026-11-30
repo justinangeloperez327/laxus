@@ -1,0 +1,5 @@
+error: `cache` is marked `#[model(skip)]`, so it can't be fillable
+ --> tests/ui/fail_model_skipped_fillable.rs:4:18
+  |
+4 | #[model(fillable(cache))]
+  |                  ^^^^^

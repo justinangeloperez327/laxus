@@ -14,6 +14,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
+laxus-naming.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rand = "0.8"
 base64 = "0.22"

@@ -1,0 +1,5 @@
+error: field `table` would generate `Booking::TABLE`, which collides with model metadata; rename the field or mark it `#[model(skip)]`
+ --> tests/ui/fail_model_reserved_field.rs:6:5
+  |
+6 |     table: i64,
+  |     ^^^^^

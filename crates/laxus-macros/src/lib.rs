@@ -1,42 +1,9 @@
 //! Procedural macros for Laxus: `#[derive(Model)]` and `#[derive(Validate)]`.
 
 use proc_macro::TokenStream;
-use proc_macro2::{Span, TokenStream as TokenStream2};
+use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Expr, Fields, Ident, Lit, LitStr, parse_macro_input};
-
-fn snake(name: &str) -> String {
-    let mut out = String::new();
-    for (i, c) in name.chars().enumerate() {
-        if c.is_uppercase() {
-            if i > 0 {
-                out.push('_');
-            }
-            out.extend(c.to_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-fn plural(word: &str) -> String {
-    if word.ends_with('y')
-        && !word.ends_with("ay")
-        && !word.ends_with("ey")
-        && !word.ends_with("oy")
-    {
-        format!("{}ies", &word[..word.len() - 1])
-    } else if word.ends_with('s')
-        || word.ends_with('x')
-        || word.ends_with("ch")
-        || word.ends_with("sh")
-    {
-        format!("{word}es")
-    } else {
-        format!("{word}s")
-    }
-}
 
 fn named_fields(input: &DeriveInput) -> syn::Result<Vec<&syn::Field>> {
     match &input.data {
@@ -67,12 +34,12 @@ pub fn derive_model(input: TokenStream) -> TokenStream {
 
 fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let name = &input.ident;
-    let base = snake(&name.to_string());
-    let mut table = plural(&base);
+    let base = laxus_naming::snake(&name.to_string());
+    let mut table = laxus_naming::table_name(&name.to_string());
     let mut pk = "id".to_string();
     let mut timestamps = false;
     let mut soft_deletes = false;
-    let mut fillable: Vec<String> = vec![];
+    let mut fillable_idents: Vec<Ident> = vec![];
 
     for attr in input.attrs.iter().filter(|a| a.path().is_ident("model")) {
         attr.parse_nested_meta(|meta| {
@@ -86,13 +53,12 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 soft_deletes = true;
             } else if meta.path.is_ident("fillable") {
                 meta.parse_nested_meta(|inner| {
-                    fillable.push(
-                        inner
-                            .path
-                            .get_ident()
-                            .map(|i| i.to_string())
-                            .unwrap_or_default(),
-                    );
+                    let ident = inner
+                        .path
+                        .get_ident()
+                        .cloned()
+                        .ok_or_else(|| inner.error("expected a column name"))?;
+                    fillable_idents.push(ident);
                     Ok(())
                 })?;
             } else {
@@ -103,6 +69,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     }
 
     let mut columns = vec![];
+    let mut column_types = vec![];
     let mut skipped = vec![];
     for f in named_fields(input)? {
         let ident = f.ident.clone().unwrap();
@@ -120,7 +87,8 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         if skip {
             skipped.push(ident)
         } else {
-            columns.push(ident)
+            columns.push(ident);
+            column_types.push(f.ty.clone());
         }
     }
 
@@ -128,6 +96,41 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         .iter()
         .map(|c| c.to_string().trim_start_matches("r#").to_string())
         .collect();
+    // Generated column constants must not shadow the model's own metadata.
+    const RESERVED: &[&str] = &[
+        "TABLE",
+        "PRIMARY_KEY",
+        "COLUMNS",
+        "FILLABLE",
+        "TIMESTAMPS",
+        "SOFT_DELETES",
+        "ROUTE_PARAM",
+    ];
+    for (ident, n) in columns.iter().zip(&col_names) {
+        let constant = n.to_uppercase();
+        if RESERVED.contains(&constant.as_str()) {
+            return Err(syn::Error::new_spanned(
+                ident,
+                format!(
+                    "field `{n}` would generate `{name}::{constant}`, which collides with model metadata; \
+                     rename the field or mark it `#[model(skip)]`"
+                ),
+            ));
+        }
+    }
+    for f in &fillable_idents {
+        let f_name = f.to_string();
+        if !col_names.contains(&f_name) {
+            let msg = if skipped.iter().any(|s| *s == f_name) {
+                format!("`{f_name}` is marked `#[model(skip)]`, so it can't be fillable")
+            } else {
+                format!("`fillable` lists `{f_name}`, which is not a column of `{name}`")
+            };
+            return Err(syn::Error::new_spanned(f, msg));
+        }
+    }
+    let fillable: Vec<String> = fillable_idents.iter().map(|i| i.to_string()).collect();
+
     if !col_names.contains(&pk) {
         return Err(syn::Error::new_spanned(
             name,
@@ -142,14 +145,16 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         if !col_names.iter().any(|c| c == required) {
             return Err(syn::Error::new_spanned(
                 name,
-                format!("`timestamps` requires a `{required}` field"),
+                format!(
+                    "`timestamps` requires the field `{required}: Option<String>` (or `Option<NaiveDateTime>`)"
+                ),
             ));
         }
     }
     if soft_deletes && !col_names.iter().any(|c| c == "deleted_at") {
         return Err(syn::Error::new_spanned(
             name,
-            "`soft_deletes` requires a `deleted_at` field",
+            "`soft_deletes` requires the field `deleted_at: Option<String>` (or `Option<NaiveDateTime>`)",
         ));
     }
 
@@ -170,6 +175,22 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let setters = columns.iter().zip(&col_names).map(|(i, n)| {
         quote! { #n => { self.#i = ::laxus::db::FromValue::from_value(value)?; } }
     });
+    // `set_columns` converts every value before assigning any (all-or-nothing).
+    let temps: Vec<Ident> = columns
+        .iter()
+        .map(|i| format_ident!("__new_{}", i))
+        .collect();
+    let temp_decls = temps
+        .iter()
+        .zip(&column_types)
+        .map(|(t, ty)| quote! { let mut #t: ::core::option::Option<#ty> = None; });
+    let temp_sets = temps.iter().zip(&col_names).map(|(t, n)| {
+        quote! { #n => { #t = ::core::option::Option::Some(::laxus::db::FromValue::from_value(value)?); } }
+    });
+    let temp_assigns = temps
+        .iter()
+        .zip(&columns)
+        .map(|(t, i)| quote! { if let ::core::option::Option::Some(v) = #t { self.#i = v; } });
     let fillable_lits = fillable.iter();
     let (impl_g, ty_g, where_g) = input.generics.split_for_impl();
 
@@ -203,13 +224,27 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 }
                 ::core::result::Result::Ok(())
             }
+
+            fn set_columns(&mut self, values: ::std::vec::Vec<(&str, ::laxus::db::Value)>) -> ::laxus::Result<()> {
+                #(#temp_decls)*
+                for (column, value) in values {
+                    match column {
+                        #(#temp_sets)*
+                        other => return ::core::result::Result::Err(::laxus::Error::msg(
+                            ::std::format!("model `{}` has no column `{}`", ::core::stringify!(#name), other))),
+                    }
+                }
+                #(#temp_assigns)*
+                ::core::result::Result::Ok(())
+            }
         }
     })
 }
 
+/// A parsed rule; the ident is kept so errors point at the rule itself.
 enum Rule {
-    Flag(String),
-    Value(String, Expr),
+    Flag(Ident),
+    Value(Ident, Expr),
 }
 
 /// Implements `laxus::validation::Validate` from `#[validate(...)]` field attributes.
@@ -243,7 +278,7 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 let key = meta
                     .path
                     .get_ident()
-                    .map(|i| i.to_string())
+                    .cloned()
                     .ok_or_else(|| meta.error("expected a rule name"))?;
                 if meta.input.peek(syn::Token![=]) {
                     let expr: Expr = meta.value()?.parse()?;
@@ -265,52 +300,39 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         let required = rules
             .iter()
             .any(|r| matches!(r, Rule::Flag(k) if k == "required"));
+        let unknown = |rule: &Ident| {
+            syn::Error::new_spanned(rule, format!("unknown validation rule `{rule}`"))
+        };
         let mut checks = vec![];
         for rule in &rules {
             let check = match rule {
-                Rule::Flag(k) => match k.as_str() {
+                Rule::Flag(rule) => match rule.to_string().as_str() {
                     "required" => continue,
                     "email" | "url" | "numeric" | "integer" | "alpha" | "alpha_num"
                     | "alpha_dash" | "accepted" | "date" | "file" | "image" => {
-                        let f = Ident::new(k, Span::call_site());
-                        quote! { rules::#f(__v) }
+                        quote! { rules::#rule(__v) }
                     }
                     "confirmed" => quote! { rules::confirmed(__v, __ctx, #field) },
-                    other => {
-                        return Err(syn::Error::new_spanned(
-                            &ident,
-                            format!("unknown validation rule `{other}`"),
-                        ));
-                    }
+                    _ => return Err(unknown(rule)),
                 },
-                Rule::Value(k, e) => match k.as_str() {
-                    "min" | "max" => {
-                        let f = Ident::new(k, Span::call_site());
-                        quote! { rules::#f(__v, (#e) as f64) }
-                    }
+                Rule::Value(rule, e) => match rule.to_string().as_str() {
+                    "min" | "max" => quote! { rules::#rule(__v, (#e) as f64) },
                     "in_list" | "not_in" | "regex" | "mimes" | "mimetypes" => {
-                        let f = Ident::new(k, Span::call_site());
                         let s = lit_str(e)?;
-                        quote! { rules::#f(__v, #s) }
+                        quote! { rules::#rule(__v, #s) }
                     }
                     "same" => {
                         let s = lit_str(e)?;
                         quote! { rules::same(__v, __ctx, #s) }
                     }
                     "unique" | "exists" => {
-                        let f = Ident::new(k, Span::call_site());
                         let s = lit_str(e)?;
-                        quote! { rules::#f(__v, __ctx, #s, #field).await }
+                        quote! { rules::#rule(__v, __ctx, #s, #field).await }
                     }
                     "custom" => quote! {
                         (#e)(__v).map_err(::laxus::validation::Failure::message)
                     },
-                    other => {
-                        return Err(syn::Error::new_spanned(
-                            &ident,
-                            format!("unknown validation rule `{other}`"),
-                        ));
-                    }
+                    _ => return Err(unknown(rule)),
                 },
             };
             checks.push(quote! {

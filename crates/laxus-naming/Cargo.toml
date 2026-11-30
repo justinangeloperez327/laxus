@@ -1,0 +1,10 @@
+[package]
+name = "laxus-naming"
+description = "Name conversions (snake case, plurals, table names) shared by Laxus crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

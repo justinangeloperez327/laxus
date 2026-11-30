@@ -62,22 +62,6 @@ fn join_path(prefix: &str, path: &str) -> String {
     }
 }
 
-fn singular(word: &str) -> String {
-    if let Some(stem) = word.strip_suffix("ies") {
-        format!("{stem}y")
-    } else if word.ends_with("sses")
-        || word.ends_with("xes")
-        || word.ends_with("ches")
-        || word.ends_with("shes")
-    {
-        word[..word.len() - 2].to_string()
-    } else if let Some(stem) = word.strip_suffix('s') {
-        stem.to_string()
-    } else {
-        word.to_string()
-    }
-}
-
 impl Router {
     pub fn new() -> Self {
         Self {
@@ -246,7 +230,7 @@ impl Router {
     pub fn resource(&mut self, name: &str, resource: Resource) {
         let base = format!("/{}", name.trim_matches('/'));
         let leaf = name.rsplit('/').next().unwrap_or(name);
-        let param = format!("{{{}}}", singular(leaf).replace('-', "_"));
+        let param = format!("{{{}}}", laxus_naming::singular(&leaf.replace('-', "_")));
         let route_name = name.trim_matches('/').replace('/', ".");
         let item = format!("{base}/{param}");
         let Resource {
@@ -556,9 +540,6 @@ mod tests {
         assert_eq!(join_path("", "/"), "/");
         assert_eq!(join_path("/admin", "/"), "/admin");
         assert_eq!(join_path("/admin/", "posts"), "/admin/posts");
-        assert_eq!(singular("categories"), "category");
-        assert_eq!(singular("posts"), "post");
-        assert_eq!(singular("boxes"), "box");
         let mut t = RouteTable::default();
         t.names.insert("posts.show".into(), "/posts/{post}".into());
         assert_eq!(

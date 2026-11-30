@@ -1,7 +1,7 @@
 //! Schema builder used by migrations.
 
 use super::{Db, Driver, Value};
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColumnType {
@@ -205,9 +205,31 @@ fn literal(v: &Value, d: Driver) -> String {
             _ => if *b { "1" } else { "0" }.into(),
         },
         Value::Int(i) => i.to_string(),
+        // `validate` rejects non-finite floats; Display is the shortest round-trip form.
         Value::Float(f) => f.to_string(),
-        Value::Text(s) => format!("'{}'", s.replace('\'', "''")),
+        Value::Text(s) => match d {
+            // MySQL treats backslash as an escape character inside string literals.
+            Driver::MySql => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "''")),
+            _ => format!("'{}'", s.replace('\'', "''")),
+        },
         Value::Bytes(_) => "NULL".into(),
+    }
+}
+
+/// Identifiers in migrations follow the same rule as model columns:
+/// ASCII letters, digits and `_`, not starting with a digit, at most 64 chars.
+pub fn check_ident(kind: &str, name: &str) -> Result<()> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::msg(format!("invalid {kind} name `{name}`")))
     }
 }
 
@@ -428,8 +450,54 @@ impl Blueprint {
         fks
     }
 
+    /// Checks identifiers and default values before any SQL is generated.
+    pub fn validate(&self) -> Result<()> {
+        check_ident("table", &self.table)?;
+        for c in &self.columns {
+            check_ident("column", &c.name)?;
+            if let Some(Value::Float(f)) = &c.default_value {
+                if !f.is_finite() {
+                    return Err(Error::msg(format!(
+                        "column `{}.{}`: default {f} is not a finite number",
+                        self.table, c.name
+                    )));
+                }
+            }
+            if matches!(c.default_value, Some(Value::Bytes(_))) {
+                return Err(Error::msg(format!(
+                    "column `{}.{}`: binary defaults are not supported",
+                    self.table, c.name
+                )));
+            }
+        }
+        for f in self.foreign_keys() {
+            check_ident("table", &f.table)?;
+            for c in f.columns.iter().chain(&f.references) {
+                check_ident("column", c)?;
+            }
+        }
+        for cmd in &self.commands {
+            match cmd {
+                Command::Unique(cols) | Command::Index(cols) | Command::Primary(cols) => {
+                    for c in cols {
+                        check_ident("column", c)?;
+                    }
+                }
+                Command::DropColumn(c) => check_ident("column", c)?,
+                Command::RenameColumn(a, b) => {
+                    check_ident("column", a)?;
+                    check_ident("column", b)?;
+                }
+                Command::DropIndex(i) => check_ident("index", i)?,
+                Command::Foreign(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// SQL statements for `CREATE TABLE`.
-    pub fn create_sql(&self, d: Driver) -> Vec<String> {
+    pub fn create_sql(&self, d: Driver) -> Result<Vec<String>> {
+        self.validate()?;
         let mut defs: Vec<String> = self.columns.iter().map(|c| c.sql(d)).collect();
         for cmd in &self.commands {
             if let Command::Primary(cols) = cmd {
@@ -446,11 +514,12 @@ impl Blueprint {
             defs.join(", ")
         )];
         out.extend(self.index_statements(d));
-        out
+        Ok(out)
     }
 
     /// SQL statements for `ALTER TABLE`.
-    pub fn alter_sql(&self, d: Driver) -> Vec<String> {
+    pub fn alter_sql(&self, d: Driver) -> Result<Vec<String>> {
+        self.validate()?;
         let t = d.quote(&self.table);
         let mut out: Vec<String> = self
             .columns
@@ -490,7 +559,7 @@ impl Blueprint {
             );
         }
         out.extend(self.index_statements(d));
-        out
+        Ok(out)
     }
 }
 
@@ -512,7 +581,7 @@ impl Schema {
     pub async fn create(&self, table: &str, f: impl FnOnce(&mut Blueprint)) -> Result<()> {
         let mut bp = Blueprint::new(table);
         f(&mut bp);
-        for sql in bp.create_sql(self.db.driver()) {
+        for sql in bp.create_sql(self.db.driver())? {
             self.db.statement(&sql).await?;
         }
         Ok(())
@@ -522,7 +591,7 @@ impl Schema {
     pub async fn table(&self, table: &str, f: impl FnOnce(&mut Blueprint)) -> Result<()> {
         let mut bp = Blueprint::new(table);
         f(&mut bp);
-        for sql in bp.alter_sql(self.db.driver()) {
+        for sql in bp.alter_sql(self.db.driver())? {
             self.db.statement(&sql).await?;
         }
         Ok(())
@@ -637,7 +706,7 @@ mod tests {
         t.string("title").unique();
         t.boolean("published").default(false);
         t.timestamps();
-        let sql = t.create_sql(Driver::Sqlite);
+        let sql = t.create_sql(Driver::Sqlite).unwrap();
         assert_eq!(
             sql[0],
             "CREATE TABLE \"posts\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"user_id\" INTEGER NOT NULL, \
@@ -648,7 +717,7 @@ mod tests {
             sql[1],
             "CREATE UNIQUE INDEX \"posts_title_unique\" ON \"posts\" (\"title\")"
         );
-        let pg = t.create_sql(Driver::Postgres);
+        let pg = t.create_sql(Driver::Postgres).unwrap();
         assert!(pg[0].contains("\"id\" BIGSERIAL PRIMARY KEY"));
         assert!(pg[0].contains("DEFAULT FALSE"));
     }

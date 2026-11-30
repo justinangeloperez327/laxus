@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/laxus", "crates/laxus-macros", "crates/laxus-cli", "examples/blog", "examples/hello"]
+members = ["crates/laxus", "crates/laxus-macros", "crates/laxus-naming", "crates/laxus-cli", "examples/blog", "examples/hello"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,3 +12,4 @@ repository = "https://github.com/justinangeloperez327/laxus"
 [workspace.dependencies]
 laxus = { path = "crates/laxus", version = "0.1.0" }
 laxus-macros = { path = "crates/laxus-macros", version = "0.1.0" }
+laxus-naming = { path = "crates/laxus-naming", version = "0.1.0" }

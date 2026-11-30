@@ -227,6 +227,29 @@ impl QueryBuilder {
         self.group("OR", f)
     }
 
+    /// Number of WHERE clauses so far.
+    pub(crate) fn where_count(&self) -> usize {
+        self.wheres.len()
+    }
+
+    /// Wraps the clauses added after the first `start` in one parenthesised
+    /// group, so a user's `OR` can't escape constraints added before or after.
+    pub(crate) fn group_wheres_from(mut self, start: usize) -> Self {
+        if self.wheres.len() <= start {
+            return self;
+        }
+        let user = self.wheres.split_off(start);
+        let mut group = QueryBuilder::new(self.db.clone(), &self.table);
+        group.wheres = user;
+        let (sql, bindings) = group.compile_wheres();
+        self.wheres.push(Clause {
+            boolean: "AND",
+            sql: format!("({sql})"),
+            bindings,
+        });
+        self
+    }
+
     /// Applies `f` only when `condition` is true.
     pub fn when(self, condition: bool, f: impl FnOnce(QueryBuilder) -> QueryBuilder) -> Self {
         if condition { f(self) } else { self }
