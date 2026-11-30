@@ -228,118 +228,25 @@ pub(super) fn make_simple(
 
 pub(super) fn generate(kind: &str, args: &Args) -> Res {
     let p = Project::find(args.has(&["force"]))?;
+    let simple = |dir: &str, stub: &str, what: &str| -> Res {
+        make_simple(&p, dir, stub, &studly(&args.name(what)?), &[]).map(|_| ())
+    };
     match kind {
         "controller" => make_controller(&p, args),
         "model" => make_model(&p, args),
         "migration" => make_migration(&p, args),
         "seeder" => make_seeder_named(&p, &args.name("seeder")?),
-        "factory" => {
-            let name = args.name("factory")?;
-            let model = args
-                .value("model")
-                .map(|m| studly(&m))
-                .unwrap_or_else(|| strip_suffix(&name, "Factory"));
-            make_factory_named(&p, &name, &model)
-        }
-        "middleware" => {
-            let class = studly(&args.name("middleware")?);
-            let alias = snake(&class).replace('_', "-");
-            make_simple(
-                &p,
-                "src/http/middleware",
-                "middleware",
-                &class,
-                &[("alias", &alias)],
-            )
-            .map(|_| ())
-        }
-        "request" => make_simple(
-            &p,
-            "src/http/requests",
-            "request",
-            &studly(&args.name("request")?),
-            &[],
-        )
-        .map(|_| ()),
-        "event" => make_simple(
-            &p,
-            "src/events",
-            "event",
-            &studly(&args.name("event")?),
-            &[],
-        )
-        .map(|_| ()),
-        "listener" => {
-            let class = studly(&args.name("listener")?);
-            let event = studly(
-                &args
-                    .value("event")
-                    .ok_or("make:listener needs --event=<EventName>")?,
-            );
-            let event_module = snake(&event);
-            make_simple(
-                &p,
-                "src/listeners",
-                "listener",
-                &class,
-                &[("event", &event), ("event_module", &event_module)],
-            )
-            .map(|_| ())
-        }
-        "job" => make_simple(&p, "src/jobs", "job", &studly(&args.name("job")?), &[]).map(|_| ()),
-        "mail" => {
-            let class = studly(&args.name("mail")?);
-            let t = title(&class);
-            let module = make_simple(&p, "src/mail", "mail", &class, &[("title", &t)])?;
-            let view = p.stub("mail.view", &[("title", &t)]);
-            p.create(&format!("resources/views/mail/{module}.html"), &view)
-        }
-        "policy" => {
-            let name = args.name("policy")?;
-            let class = format!("{}Policy", strip_suffix(&name, "Policy"));
-            let model = args
-                .value("model")
-                .map(|m| studly(&m))
-                .unwrap_or_else(|| strip_suffix(&name, "Policy"));
-            let var = snake(&model);
-            make_simple(
-                &p,
-                "src/policies",
-                "policy",
-                &class,
-                &[("model", &model), ("model_var", &var)],
-            )
-            .map(|_| ())
-        }
-        "provider" => {
-            let class = studly(&args.name("provider")?);
-            let module = make_simple(&p, "src/providers", "provider", &class, &[])?;
-            p.register(
-                "src/providers/mod.rs",
-                &format!("pub use {module}::{class};"),
-            )?;
-            println!("\nRegister it in src/lib.rs: .provider(providers::{class})");
-            Ok(())
-        }
-        "command" => {
-            let class = studly(&args.name("command")?);
-            let signature = args
-                .value("command")
-                .unwrap_or_else(|| format!("app:{}", snake(&class).replace('_', "-")));
-            let module = snake(&class);
-            p.create(
-                &format!("src/console/commands/{module}.rs"),
-                &p.stub("command", &[("class", &class), ("signature", &signature)]),
-            )?;
-            regenerate_commands(&p)
-        }
-        "test" => {
-            let module = snake(&args.name("test")?);
-            p.create(
-                &format!("tests/{module}.rs"),
-                &p.stub("test", &[("snake", &module)]),
-            )
-        }
+        "factory" => make_factory(&p, args),
+        "middleware" => make_middleware(&p, args),
+        "request" => simple("src/http/requests", "request", "request"),
+        "event" => simple("src/events", "event", "event"),
+        "listener" => make_listener(&p, args),
+        "job" => simple("src/jobs", "job", "job"),
+        "mail" => make_mail(&p, args),
+        "policy" => make_policy(&p, args),
+        "provider" => make_provider(&p, args),
+        "command" => make_command(&p, args),
+        "test" => make_test(&p, args),
         "auth" => make_auth(&p),
         "session-table" => make_framework_table(
             &p,
@@ -361,6 +268,104 @@ pub(super) fn generate(kind: &str, args: &Args) -> Res {
             "unknown generator `make:{other}` (run `laxus help`)"
         )),
     }
+}
+
+fn make_factory(p: &Project, args: &Args) -> Res {
+    let name = args.name("factory")?;
+    let model = args
+        .value("model")
+        .map(|m| studly(&m))
+        .unwrap_or_else(|| strip_suffix(&name, "Factory"));
+    make_factory_named(p, &name, &model)
+}
+
+fn make_middleware(p: &Project, args: &Args) -> Res {
+    let class = studly(&args.name("middleware")?);
+    let alias = snake(&class).replace('_', "-");
+    make_simple(
+        p,
+        "src/http/middleware",
+        "middleware",
+        &class,
+        &[("alias", &alias)],
+    )
+    .map(|_| ())
+}
+
+fn make_listener(p: &Project, args: &Args) -> Res {
+    let class = studly(&args.name("listener")?);
+    let event = studly(
+        &args
+            .value("event")
+            .ok_or("make:listener needs --event=<EventName>")?,
+    );
+    let event_module = snake(&event);
+    make_simple(
+        p,
+        "src/listeners",
+        "listener",
+        &class,
+        &[("event", &event), ("event_module", &event_module)],
+    )
+    .map(|_| ())
+}
+
+fn make_mail(p: &Project, args: &Args) -> Res {
+    let class = studly(&args.name("mail")?);
+    let t = title(&class);
+    let module = make_simple(p, "src/mail", "mail", &class, &[("title", &t)])?;
+    let view = p.stub("mail.view", &[("title", &t)]);
+    p.create(&format!("resources/views/mail/{module}.html"), &view)
+}
+
+fn make_policy(p: &Project, args: &Args) -> Res {
+    let name = args.name("policy")?;
+    let class = format!("{}Policy", strip_suffix(&name, "Policy"));
+    let model = args
+        .value("model")
+        .map(|m| studly(&m))
+        .unwrap_or_else(|| strip_suffix(&name, "Policy"));
+    let var = snake(&model);
+    make_simple(
+        p,
+        "src/policies",
+        "policy",
+        &class,
+        &[("model", &model), ("model_var", &var)],
+    )
+    .map(|_| ())
+}
+
+fn make_provider(p: &Project, args: &Args) -> Res {
+    let class = studly(&args.name("provider")?);
+    let module = make_simple(p, "src/providers", "provider", &class, &[])?;
+    p.register(
+        "src/providers/mod.rs",
+        &format!("pub use {module}::{class};"),
+    )?;
+    println!("\nRegister it in src/lib.rs: .provider(providers::{class})");
+    Ok(())
+}
+
+fn make_command(p: &Project, args: &Args) -> Res {
+    let class = studly(&args.name("command")?);
+    let signature = args
+        .value("command")
+        .unwrap_or_else(|| format!("app:{}", snake(&class).replace('_', "-")));
+    let module = snake(&class);
+    p.create(
+        &format!("src/console/commands/{module}.rs"),
+        &p.stub("command", &[("class", &class), ("signature", &signature)]),
+    )?;
+    regenerate_commands(p)
+}
+
+fn make_test(p: &Project, args: &Args) -> Res {
+    let module = snake(&args.name("test")?);
+    p.create(
+        &format!("tests/{module}.rs"),
+        &p.stub("test", &[("snake", &module)]),
+    )
 }
 
 pub(super) fn stub_publish(args: &Args) -> Res {

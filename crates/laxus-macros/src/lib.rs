@@ -32,10 +32,25 @@ pub fn derive_model(input: TokenStream) -> TokenStream {
         .into()
 }
 
-fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
-    let name = &input.ident;
-    let base = laxus_naming::snake(&name.to_string());
-    let mut table = laxus_naming::table_name(&name.to_string());
+/// Struct-level `#[model(...)]` settings.
+struct ModelAttrs {
+    table: String,
+    pk: String,
+    timestamps: bool,
+    soft_deletes: bool,
+    fillable_idents: Vec<Ident>,
+}
+
+/// The struct's fields, split into columns and `#[model(skip)]` fields.
+struct ModelColumns {
+    columns: Vec<Ident>,
+    column_types: Vec<syn::Type>,
+    col_names: Vec<String>,
+    skipped: Vec<Ident>,
+}
+
+fn parse_model_attrs(input: &DeriveInput) -> syn::Result<ModelAttrs> {
+    let mut table = laxus_naming::table_name(&input.ident.to_string());
     let mut pk = "id".to_string();
     let mut timestamps = false;
     let mut soft_deletes = false;
@@ -67,7 +82,16 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             Ok(())
         })?;
     }
+    Ok(ModelAttrs {
+        table,
+        pk,
+        timestamps,
+        soft_deletes,
+        fillable_idents,
+    })
+}
 
+fn collect_columns(input: &DeriveInput) -> syn::Result<ModelColumns> {
     let mut columns = vec![];
     let mut column_types = vec![];
     let mut skipped = vec![];
@@ -96,11 +120,34 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             column_types.push(f.ty.clone());
         }
     }
-
     let col_names: Vec<String> = columns
         .iter()
         .map(|c| c.to_string().trim_start_matches("r#").to_string())
         .collect();
+    Ok(ModelColumns {
+        columns,
+        column_types,
+        col_names,
+        skipped,
+    })
+}
+
+/// Errors LAX1010–LAX1015: metadata collisions, bad `fillable`, missing fields.
+fn check_model(name: &Ident, attrs: &ModelAttrs, cols: &ModelColumns) -> syn::Result<()> {
+    let ModelAttrs {
+        pk,
+        timestamps,
+        soft_deletes,
+        fillable_idents,
+        ..
+    } = attrs;
+    let (timestamps, soft_deletes) = (*timestamps, *soft_deletes);
+    let ModelColumns {
+        columns,
+        col_names,
+        skipped,
+        ..
+    } = cols;
     // Generated column constants must not shadow the model's own metadata.
     const RESERVED: &[&str] = &[
         "TABLE",
@@ -111,7 +158,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         "SOFT_DELETES",
         "ROUTE_PARAM",
     ];
-    for (ident, n) in columns.iter().zip(&col_names) {
+    for (ident, n) in columns.iter().zip(col_names.iter()) {
         let constant = n.to_uppercase();
         if RESERVED.contains(&constant.as_str()) {
             return Err(syn::Error::new_spanned(
@@ -123,7 +170,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             ));
         }
     }
-    for f in &fillable_idents {
+    for f in fillable_idents.iter() {
         let f_name = f.to_string();
         if !col_names.contains(&f_name) {
             let msg = if skipped.iter().any(|s| *s == f_name) {
@@ -134,9 +181,7 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             return Err(syn::Error::new_spanned(f, msg));
         }
     }
-    let fillable: Vec<String> = fillable_idents.iter().map(|i| i.to_string()).collect();
-
-    if !col_names.contains(&pk) {
+    if !col_names.contains(pk) {
         return Err(syn::Error::new_spanned(
             name,
             format!("LAX1013: model has no primary key field `{pk}`"),
@@ -162,6 +207,29 @@ fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
             "LAX1015: `soft_deletes` requires the field `deleted_at: Option<String>` (or `Option<NaiveDateTime>`)",
         ));
     }
+    Ok(())
+}
+
+fn model_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    let base = laxus_naming::snake(&name.to_string());
+    let attrs = parse_model_attrs(input)?;
+    let cols = collect_columns(input)?;
+    check_model(name, &attrs, &cols)?;
+    let ModelAttrs {
+        table,
+        pk,
+        timestamps,
+        soft_deletes,
+        fillable_idents,
+    } = attrs;
+    let ModelColumns {
+        columns,
+        column_types,
+        col_names,
+        skipped,
+    } = cols;
+    let fillable: Vec<String> = fillable_idents.iter().map(|i| i.to_string()).collect();
 
     let consts = columns.iter().zip(&col_names).map(|(_, n)| {
         let c = format_ident!("{}", n.to_uppercase());
@@ -277,6 +345,44 @@ fn lit_str(e: &Expr) -> syn::Result<String> {
     }
 }
 
+/// Code for one rule (`None` for `required`, which is handled separately).
+fn rule_check(rule: &Rule, field: &str) -> syn::Result<Option<TokenStream2>> {
+    let unknown = |rule: &Ident| {
+        syn::Error::new_spanned(rule, format!("LAX1101: unknown validation rule `{rule}`"))
+    };
+    let check = match rule {
+        Rule::Flag(rule) => match rule.to_string().as_str() {
+            "required" => return Ok(None),
+            "email" | "url" | "numeric" | "integer" | "alpha" | "alpha_num" | "alpha_dash"
+            | "accepted" | "date" | "file" | "image" => {
+                quote! { rules::#rule(__v) }
+            }
+            "confirmed" => quote! { rules::confirmed(__v, __ctx, #field) },
+            _ => return Err(unknown(rule)),
+        },
+        Rule::Value(rule, e) => match rule.to_string().as_str() {
+            "min" | "max" => quote! { rules::#rule(__v, (#e) as f64) },
+            "in_list" | "not_in" | "regex" | "mimes" | "mimetypes" => {
+                let s = lit_str(e)?;
+                quote! { rules::#rule(__v, #s) }
+            }
+            "same" => {
+                let s = lit_str(e)?;
+                quote! { rules::same(__v, __ctx, #s) }
+            }
+            "unique" | "exists" => {
+                let s = lit_str(e)?;
+                quote! { rules::#rule(__v, __ctx, #s, #field).await }
+            }
+            "custom" => quote! {
+                (#e)(__v).map_err(::laxus::validation::Failure::message)
+            },
+            _ => return Err(unknown(rule)),
+        },
+    };
+    Ok(Some(check))
+}
+
 fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     let mut blocks = vec![];
@@ -316,40 +422,10 @@ fn validate_impl(input: &DeriveInput) -> syn::Result<TokenStream2> {
         let required = rules
             .iter()
             .any(|r| matches!(r, Rule::Flag(k) if k == "required"));
-        let unknown = |rule: &Ident| {
-            syn::Error::new_spanned(rule, format!("LAX1101: unknown validation rule `{rule}`"))
-        };
         let mut checks = vec![];
         for rule in &rules {
-            let check = match rule {
-                Rule::Flag(rule) => match rule.to_string().as_str() {
-                    "required" => continue,
-                    "email" | "url" | "numeric" | "integer" | "alpha" | "alpha_num"
-                    | "alpha_dash" | "accepted" | "date" | "file" | "image" => {
-                        quote! { rules::#rule(__v) }
-                    }
-                    "confirmed" => quote! { rules::confirmed(__v, __ctx, #field) },
-                    _ => return Err(unknown(rule)),
-                },
-                Rule::Value(rule, e) => match rule.to_string().as_str() {
-                    "min" | "max" => quote! { rules::#rule(__v, (#e) as f64) },
-                    "in_list" | "not_in" | "regex" | "mimes" | "mimetypes" => {
-                        let s = lit_str(e)?;
-                        quote! { rules::#rule(__v, #s) }
-                    }
-                    "same" => {
-                        let s = lit_str(e)?;
-                        quote! { rules::same(__v, __ctx, #s) }
-                    }
-                    "unique" | "exists" => {
-                        let s = lit_str(e)?;
-                        quote! { rules::#rule(__v, __ctx, #s, #field).await }
-                    }
-                    "custom" => quote! {
-                        (#e)(__v).map_err(::laxus::validation::Failure::message)
-                    },
-                    _ => return Err(unknown(rule)),
-                },
+            let Some(check) = rule_check(rule, &field)? else {
+                continue;
             };
             checks.push(quote! {
                 if let ::core::result::Result::Err(__f) = #check {

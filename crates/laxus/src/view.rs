@@ -51,106 +51,9 @@ impl ViewFactory {
         env.set_trim_blocks(true);
         env.set_lstrip_blocks(true);
 
-        let app_url = config
-            .string("app.url", "")
-            .trim_end_matches('/')
-            .to_string();
-        let asset_url = config
-            .string("app.asset_url", &app_url)
-            .trim_end_matches('/')
-            .to_string();
-
-        env.add_function(
-            "route",
-            move |name: String, kwargs: Kwargs| -> std::result::Result<Value, minijinja::Error> {
-                let table = routes
-                    .get()
-                    .ok_or_else(|| err("routes are not built yet"))?;
-                let mut params = vec![];
-                for key in kwargs.args() {
-                    let v: Value = kwargs.get(key)?;
-                    params.push((key, v.to_string()));
-                }
-                table
-                    .url(&name, &params)
-                    .map(|u| safe_url(&u))
-                    .map_err(|e| err(&e.to_string()))
-            },
-        );
-        let base = app_url.clone();
-        env.add_function("url", move |path: String| {
-            safe_url(&format!("{base}/{}", path.trim_start_matches('/')))
-        });
-        env.add_function("asset", move |path: String| {
-            safe_url(&format!("{asset_url}/{}", path.trim_start_matches('/')))
-        });
-        let cfg = config.clone();
-        env.add_function("config", move |key: String| -> Value {
-            cfg.value(&key)
-                .map(Value::from_serialize)
-                .unwrap_or(Value::UNDEFINED)
-        });
-        env.add_function("csrf_token", |state: &State| -> String {
-            state
-                .lookup("__csrf_token")
-                .map(|v| v.to_string())
-                .unwrap_or_default()
-        });
-        env.add_function("csrf_field", |state: &State| -> Value {
-            let token = state
-                .lookup("__csrf_token")
-                .map(|v| v.to_string())
-                .unwrap_or_default();
-            Value::from_safe_string(format!(
-                "<input type=\"hidden\" name=\"_token\" value=\"{}\">",
-                html_escape(&token)
-            ))
-        });
-        env.add_function("method_field", |method: String| -> Value {
-            Value::from_safe_string(format!(
-                "<input type=\"hidden\" name=\"_method\" value=\"{}\">",
-                html_escape(&method.to_ascii_uppercase())
-            ))
-        });
-        env.add_function(
-            "old",
-            |state: &State, key: String, default: Option<Value>| -> Value {
-                state
-                    .lookup("__old")
-                    .and_then(|o| o.get_attr(&key).ok())
-                    .filter(|v| !v.is_undefined() && !v.is_none())
-                    .or(default)
-                    .unwrap_or_else(|| Value::from(""))
-            },
-        );
-        env.add_function("error", |state: &State, field: String| -> Value {
-            state
-                .lookup("errors")
-                .and_then(|e| e.get_attr(&field).ok())
-                .and_then(|list| list.get_item(&Value::from(0)).ok())
-                .filter(|v| !v.is_undefined() && !v.is_none())
-                .unwrap_or_else(|| Value::from(""))
-        });
-        env.add_function("session", |state: &State, key: String| -> Value {
-            state
-                .lookup("__session")
-                .and_then(|s| s.get_attr(&key).ok())
-                .filter(|v| !v.is_undefined() && !v.is_none())
-                .unwrap_or_else(|| Value::from(""))
-        });
-        env.add_function(
-            "trans",
-            move |key: String, kwargs: Kwargs| -> std::result::Result<String, minijinja::Error> {
-                let mut repl = vec![];
-                for k in kwargs.args() {
-                    let v: Value = kwargs.get(k)?;
-                    repl.push((k.to_string(), v.to_string()));
-                }
-                let r: Vec<(&str, &str)> =
-                    repl.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-                Ok(translator.get(&key, &r))
-            },
-        );
+        add_url_helpers(&mut env, routes, &config);
+        add_request_helpers(&mut env);
+        add_trans(&mut env, translator);
 
         Self {
             env: RwLock::new(env),
@@ -195,6 +98,121 @@ impl ViewFactory {
 /// URLs are attribute-escaped but keep their slashes readable.
 fn safe_url(url: &str) -> Value {
     Value::from_safe_string(html_escape(url))
+}
+
+/// `route`, `url`, `asset` and `config`.
+fn add_url_helpers(
+    env: &mut Environment<'static>,
+    routes: Arc<OnceLock<RouteTable>>,
+    config: &Config,
+) {
+    let app_url = config
+        .string("app.url", "")
+        .trim_end_matches('/')
+        .to_string();
+    let asset_url = config
+        .string("app.asset_url", &app_url)
+        .trim_end_matches('/')
+        .to_string();
+
+    env.add_function(
+        "route",
+        move |name: String, kwargs: Kwargs| -> std::result::Result<Value, minijinja::Error> {
+            let table = routes
+                .get()
+                .ok_or_else(|| err("routes are not built yet"))?;
+            let mut params = vec![];
+            for key in kwargs.args() {
+                let v: Value = kwargs.get(key)?;
+                params.push((key, v.to_string()));
+            }
+            table
+                .url(&name, &params)
+                .map(|u| safe_url(&u))
+                .map_err(|e| err(&e.to_string()))
+        },
+    );
+    let base = app_url.clone();
+    env.add_function("url", move |path: String| {
+        safe_url(&format!("{base}/{}", path.trim_start_matches('/')))
+    });
+    env.add_function("asset", move |path: String| {
+        safe_url(&format!("{asset_url}/{}", path.trim_start_matches('/')))
+    });
+    let cfg = config.clone();
+    env.add_function("config", move |key: String| -> Value {
+        cfg.value(&key)
+            .map(Value::from_serialize)
+            .unwrap_or(Value::UNDEFINED)
+    });
+}
+
+/// Helpers that read per-request data: `csrf_*`, `method_field`, `old`, `error`, `session`.
+fn add_request_helpers(env: &mut Environment<'static>) {
+    env.add_function("csrf_token", |state: &State| -> String {
+        state
+            .lookup("__csrf_token")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
+    });
+    env.add_function("csrf_field", |state: &State| -> Value {
+        let token = state
+            .lookup("__csrf_token")
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        Value::from_safe_string(format!(
+            "<input type=\"hidden\" name=\"_token\" value=\"{}\">",
+            html_escape(&token)
+        ))
+    });
+    env.add_function("method_field", |method: String| -> Value {
+        Value::from_safe_string(format!(
+            "<input type=\"hidden\" name=\"_method\" value=\"{}\">",
+            html_escape(&method.to_ascii_uppercase())
+        ))
+    });
+    env.add_function(
+        "old",
+        |state: &State, key: String, default: Option<Value>| -> Value {
+            state
+                .lookup("__old")
+                .and_then(|o| o.get_attr(&key).ok())
+                .filter(|v| !v.is_undefined() && !v.is_none())
+                .or(default)
+                .unwrap_or_else(|| Value::from(""))
+        },
+    );
+    env.add_function("error", |state: &State, field: String| -> Value {
+        state
+            .lookup("errors")
+            .and_then(|e| e.get_attr(&field).ok())
+            .and_then(|list| list.get_item(&Value::from(0)).ok())
+            .filter(|v| !v.is_undefined() && !v.is_none())
+            .unwrap_or_else(|| Value::from(""))
+    });
+    env.add_function("session", |state: &State, key: String| -> Value {
+        state
+            .lookup("__session")
+            .and_then(|s| s.get_attr(&key).ok())
+            .filter(|v| !v.is_undefined() && !v.is_none())
+            .unwrap_or_else(|| Value::from(""))
+    });
+}
+
+/// `trans(key, **replacements)`.
+fn add_trans(env: &mut Environment<'static>, translator: Arc<Translator>) {
+    env.add_function(
+        "trans",
+        move |key: String, kwargs: Kwargs| -> std::result::Result<String, minijinja::Error> {
+            let mut repl = vec![];
+            for k in kwargs.args() {
+                let v: Value = kwargs.get(k)?;
+                repl.push((k.to_string(), v.to_string()));
+            }
+            let r: Vec<(&str, &str)> = repl.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+            Ok(translator.get(&key, &r))
+        },
+    );
 }
 
 fn err(msg: &str) -> minijinja::Error {

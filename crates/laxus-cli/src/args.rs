@@ -60,10 +60,23 @@ impl Args {
         self.flags.get(name).cloned().flatten()
     }
 
+    /// The first positional argument, which must be a plain name: generated
+    /// code turns it into Rust identifiers and file names.
     pub(super) fn name(&self, what: &str) -> Res<String> {
-        self.positional
+        let name = self
+            .positional
             .first()
             .cloned()
-            .ok_or_else(|| format!("missing {what} name"))
+            .ok_or_else(|| format!("missing {what} name"))?;
+        let valid = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !valid {
+            return Err(format!(
+                "invalid {what} name `{name}`: use letters, digits, `_` and `-`, starting with a letter (subfolders aren't supported)"
+            ));
+        }
+        Ok(name)
     }
 }

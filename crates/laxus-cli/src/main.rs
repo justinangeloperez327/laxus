@@ -117,6 +117,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_names_that_cannot_be_identifiers() {
+        for bad in ["Api/Thing", "../x", "1Post", "Post Name", "a.b", ""] {
+            let a = Args::parse(&[bad.to_string()]);
+            assert!(a.name("controller").is_err(), "{bad:?} was accepted");
+        }
+        for good in ["Post", "BlogPost", "post_comment", "add-slug"] {
+            assert!(
+                Args::parse(&[good.to_string()]).name("x").is_ok(),
+                "{good:?}"
+            );
+        }
+    }
+
+    #[test]
     fn parses_args() {
         let raw: Vec<String> = [
             "Post",

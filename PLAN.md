@@ -52,6 +52,14 @@ all-or-nothing; migration defaults reject NaN/infinity, escape per driver,
 and identifiers are validated; `#[derive(Model)]` rejects metadata
 collisions and unknown `fillable` columns, with `trybuild` tests.
 
+**Hardening pass:** bounded memory (rate limiter, memory stores) and
+session/cache garbage collection; a security review that fixed SQL injection
+through column names, an open redirect, stored XSS via uploads, login timing
+enumeration and X-Forwarded-For spoofing; strict lints (no `unsafe`, no
+`unwrap`/`expect` in library code); stable error codes; compiled doc examples;
+`docs/src/stability.md` and `docs/decisions/`; every file under 500 lines and
+every function under 100, enforced in CI.
+
 **Not done yet** (tracked in `docs/src/limitations.md`): S3 disk, nested form
 keys, per-item validation for arrays, bcrypt, queued listeners, benchmarks,
 and the crates.io release.

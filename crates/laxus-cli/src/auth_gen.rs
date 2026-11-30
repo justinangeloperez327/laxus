@@ -66,6 +66,18 @@ pub(super) fn make_auth(p: &Project) -> Res {
     }
     created("tests/auth_test.rs", &render(auth_stubs::TEST, &crate_vars))?;
 
+    wire_routes_and_layout(p)?;
+    add_auth_schema(p)?;
+
+    println!(
+        "\nAuthentication installed: login, registration, logout, password reset and email verification.\n\
+         Run `laxus migrate`. Emails use the configured mailer (`log` by default)."
+    );
+    Ok(())
+}
+
+/// Routes in `web.rs` and the navigation in the layout.
+fn wire_routes_and_layout(p: &Project) -> Res {
     // Routes: one call in web.rs.
     let routes_path = p.path("src/routes/web.rs");
     let routes = std::fs::read_to_string(&routes_path).map_err(|e| e.to_string())?;
@@ -83,6 +95,21 @@ pub(super) fn make_auth(p: &Project) -> Res {
         );
     }
 
+    let layout_path = p.path("resources/views/layouts/app.html");
+    if let Ok(layout) = std::fs::read_to_string(&layout_path) {
+        if layout.contains("{% block nav %}{% endblock %}") {
+            write(
+                &layout_path,
+                &layout.replace("{% block nav %}{% endblock %}", auth_stubs::NAV),
+            )?;
+            println!("  updated  resources/views/layouts/app.html");
+        }
+    }
+    Ok(())
+}
+
+/// The reset-tokens table, `users.email_verified_at`, and the model field.
+fn add_auth_schema(p: &Project) -> Res {
     // Database: reset tokens table and users.email_verified_at.
     let migrations = modules_in(&p.path("src/database/migrations"));
     if !migrations
@@ -147,20 +174,5 @@ pub(super) fn make_auth(p: &Project) -> Res {
             }
         }
     }
-
-    let layout_path = p.path("resources/views/layouts/app.html");
-    if let Ok(layout) = std::fs::read_to_string(&layout_path) {
-        if layout.contains("{% block nav %}{% endblock %}") {
-            write(
-                &layout_path,
-                &layout.replace("{% block nav %}{% endblock %}", auth_stubs::NAV),
-            )?;
-            println!("  updated  resources/views/layouts/app.html");
-        }
-    }
-    println!(
-        "\nAuthentication installed: login, registration, logout, password reset and email verification.\n\
-         Run `laxus migrate`. Emails use the configured mailer (`log` by default)."
-    );
     Ok(())
 }

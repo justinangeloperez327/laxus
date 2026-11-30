@@ -377,8 +377,16 @@ async fn query_builder_and_orm() {
     first.save(&db).await.unwrap();
     assert_eq!(Post::find_or_fail(&db, 1).await.unwrap().title, "Renamed");
 
+    check_scopes(&db, &bob).await;
+    check_relations(&db, &alice, &first).await;
+    check_many_to_many(&db, &first).await;
+    check_soft_deletes_and_pagination(&db).await;
+    check_raw_builder_and_transactions(&db).await;
+}
+
+async fn check_scopes(db: &Db, bob: &User) {
     // scopes, ordering, where groups
-    let published = Post::query(&db)
+    let published = Post::query(db)
         .scope(Post::published)
         .order_by("id", "desc")
         .get()
@@ -389,19 +397,21 @@ async fn query_builder_and_orm() {
         vec![4, 3, 1]
     );
     let q =
-        Post::query(&db).where_group(|q| q.where_("user_id", bob.id).or_where("title", "Post 1"));
+        Post::query(db).where_group(|q| q.where_("user_id", bob.id).or_where("title", "Post 1"));
     assert_eq!(q.count().await.unwrap(), 2);
+}
 
+async fn check_relations(db: &Db, alice: &User, first: &Post) {
     // relations + eager loading
-    let alices: Vec<Post> = alice.has_many::<Post>(&db, "user_id").get().await.unwrap();
+    let alices: Vec<Post> = alice.has_many::<Post>(db, "user_id").get().await.unwrap();
     assert_eq!(alices.len(), 3);
     let owner: User = first
-        .belongs_to::<User>(&db, "user_id")
+        .belongs_to::<User>(db, "user_id")
         .first_or_fail()
         .await
         .unwrap();
     assert_eq!(owner.name, "Alice");
-    let with_posts = User::query(&db)
+    let with_posts = User::query(db)
         .order_by("id", "asc")
         .get_with_many::<Post>("user_id")
         .await
@@ -410,7 +420,7 @@ async fn query_builder_and_orm() {
         with_posts.iter().map(|(_, p)| p.len()).collect::<Vec<_>>(),
         vec![3, 1]
     );
-    let with_owner = Post::query(&db)
+    let with_owner = Post::query(db)
         .get_with_one::<User>("user_id")
         .await
         .unwrap();
@@ -419,10 +429,12 @@ async fn query_builder_and_orm() {
             .iter()
             .all(|(p, u)| u.as_ref().unwrap().id == p.user_id)
     );
+}
 
+async fn check_many_to_many(db: &Db, first: &Post) {
     // many to many
     let rust = Tag::create(
-        &db,
+        db,
         Tag {
             id: 0,
             name: "rust".into(),
@@ -431,7 +443,7 @@ async fn query_builder_and_orm() {
     .await
     .unwrap();
     let web = Tag::create(
-        &db,
+        db,
         Tag {
             id: 0,
             name: "web".into(),
@@ -440,40 +452,42 @@ async fn query_builder_and_orm() {
     .await
     .unwrap();
     first
-        .attach(&db, "post_tag", "post_id", "tag_id", [rust.id, web.id])
+        .attach(db, "post_tag", "post_id", "tag_id", [rust.id, web.id])
         .await
         .unwrap();
     let tags: Vec<Tag> = first
-        .belongs_to_many::<Tag>(&db, "post_tag", "post_id", "tag_id")
+        .belongs_to_many::<Tag>(db, "post_tag", "post_id", "tag_id")
         .get()
         .await
         .unwrap();
     assert_eq!(tags.len(), 2);
     first
-        .sync(&db, "post_tag", "post_id", "tag_id", [web.id])
+        .sync(db, "post_tag", "post_id", "tag_id", [web.id])
         .await
         .unwrap();
     assert_eq!(
         first
-            .belongs_to_many::<Tag>(&db, "post_tag", "post_id", "tag_id")
+            .belongs_to_many::<Tag>(db, "post_tag", "post_id", "tag_id")
             .count()
             .await
             .unwrap(),
         1
     );
+}
 
+async fn check_soft_deletes_and_pagination(db: &Db) {
     // soft deletes
-    let mut p2 = Post::find_or_fail(&db, 2).await.unwrap();
-    p2.delete(&db).await.unwrap();
+    let mut p2 = Post::find_or_fail(db, 2).await.unwrap();
+    p2.delete(db).await.unwrap();
     assert!(p2.trashed());
-    assert!(Post::find(&db, 2).await.unwrap().is_none());
-    assert_eq!(Post::query(&db).with_trashed().count().await.unwrap(), 4);
-    assert_eq!(Post::query(&db).only_trashed().count().await.unwrap(), 1);
-    p2.restore(&db).await.unwrap();
-    assert!(Post::find(&db, 2).await.unwrap().is_some());
+    assert!(Post::find(db, 2).await.unwrap().is_none());
+    assert_eq!(Post::query(db).with_trashed().count().await.unwrap(), 4);
+    assert_eq!(Post::query(db).only_trashed().count().await.unwrap(), 1);
+    p2.restore(db).await.unwrap();
+    assert!(Post::find(db, 2).await.unwrap().is_some());
 
     // pagination
-    let page = Post::query(&db)
+    let page = Post::query(db)
         .order_by("id", "asc")
         .paginate(3, 2)
         .await
@@ -482,9 +496,11 @@ async fn query_builder_and_orm() {
         (page.total, page.last_page, page.data.len(), page.from),
         (4, 2, 1, Some(4))
     );
-    let cursor = Post::query(&db).cursor_paginate(3, None).await.unwrap();
+    let cursor = Post::query(db).cursor_paginate(3, None).await.unwrap();
     assert_eq!(cursor.next_cursor, Some(3));
+}
 
+async fn check_raw_builder_and_transactions(db: &Db) {
     // raw builder, aggregates, transactions
     assert_eq!(
         db.table("posts")

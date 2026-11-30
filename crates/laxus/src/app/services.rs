@@ -62,7 +62,16 @@ pub(super) fn build_sessions(app: &Application) -> Result<Option<Arc<SessionMana
 pub(super) fn register_core(app: &Application) -> Result<()> {
     let c = app.container();
     let config = app.config().clone();
+    register_data_and_security(c, &config)?;
+    register_cache_events_queue(app, c, &config)?;
+    register_mail_and_storage(app, c, &config)?;
+    register_views(app, c, &config)?;
+    register_middleware(app);
+    Ok(())
+}
 
+/// Database connections, the encrypter and (with `redis`) the Redis connection.
+fn register_data_and_security(c: &Container, config: &Config) -> Result<()> {
     let cfg = config.clone();
     c.singleton::<DatabaseManager, _>(move |_| Ok(Arc::new(DatabaseManager::from_config(&cfg)?)));
 
@@ -95,7 +104,11 @@ pub(super) fn register_core(app: &Application) -> Result<()> {
             Ok(Arc::new(crate::redis::RedisConnection::new(&url, prefix)?))
         });
     }
+    Ok(())
+}
 
+/// Cache, events, gate and queue.
+fn register_cache_events_queue(app: &Application, c: &Container, config: &Config) -> Result<()> {
     let cfg = config.clone();
     let cache_dir = app.storage_path("framework/cache");
     c.singleton::<Cache, _>(move |c| {
@@ -148,7 +161,11 @@ pub(super) fn register_core(app: &Application) -> Result<()> {
         q.register::<crate::mail::SendQueuedMail>();
         Ok(Arc::new(q))
     });
+    Ok(())
+}
 
+/// Mailer and storage disks.
+fn register_mail_and_storage(app: &Application, c: &Container, config: &Config) -> Result<()> {
     let cfg = config.clone();
     c.singleton::<Mailer, _>(move |_| {
         let transport: Arc<dyn Transport> = match cfg.string("mail.default", "log").as_str() {
@@ -224,7 +241,11 @@ pub(super) fn register_core(app: &Application) -> Result<()> {
         }
         Ok(Arc::new(storage))
     });
+    Ok(())
+}
 
+/// Translator and view factory.
+fn register_views(app: &Application, c: &Container, config: &Config) -> Result<()> {
     let cfg = config.clone();
     let lang = app.path("lang");
     c.singleton::<Translator, _>(move |_| {
@@ -246,7 +267,11 @@ pub(super) fn register_core(app: &Application) -> Result<()> {
             c.make::<Translator>()?,
         )))
     });
+    Ok(())
+}
 
+/// Built-in route middleware and the `web`/`api` groups.
+fn register_middleware(app: &Application) {
     let m = app.middleware();
     m.register("csrf", Arc::new(VerifyCsrfToken));
     m.register("auth", Arc::new(Authenticate));
@@ -256,5 +281,4 @@ pub(super) fn register_core(app: &Application) -> Result<()> {
     m.register("verified", Arc::new(crate::auth::EnsureEmailIsVerified));
     m.group("web", vec!["csrf".into()]);
     m.group("api", vec!["throttle:60,1".into()]);
-    Ok(())
 }

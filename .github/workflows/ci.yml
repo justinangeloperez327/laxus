@@ -17,7 +17,10 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      # too_many_lines uses the 100-line threshold in clippy.toml
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::too_many_lines
+      - run: tools/check_file_length.sh
+      - run: python3 tools/check_doc_links.py
 
   test-sqlite:
     runs-on: ubuntu-latest
