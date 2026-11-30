@@ -25,6 +25,9 @@ auth.logout()?;
 ```
 
 Passwords are hashed with Argon2id: `Hash::make(pw)?`, `Hash::check(pw, &hash)`.
+`Hash::check` also accepts bcrypt hashes (`$2y$`, as Laravel stores them), so
+imported users can log in; `Hash::needs_rehash(&hash)` tells you when to store
+a fresh Argon2 hash after a successful login.
 
 Protect routes with `auth` and `guest` middleware. Unauthenticated web
 requests are redirected to `auth.login_path`; API requests get 401.

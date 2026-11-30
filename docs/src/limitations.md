@@ -10,11 +10,10 @@ server. These gaps are known:
 - **ORM:** relations are explicit method calls (`has_many`, `belongs_to`, …);
   eager loading returns tuples instead of filling fields. Columns are strings,
   not a typed DSL.
-- **Drivers:** no S3 disk; the rate limiter is per process; queued event
-  listeners must dispatch a job themselves.
+- **Drivers:** no S3 disk; the rate limiter is per process.
 - **Mail:** SMTP STARTTLS and authentication aren't exercised by the tests
   (the test server is plain SMTP).
-- **Auth:** hashing is Argon2id only; no two-factor authentication.
+- **Auth:** no two-factor authentication.
 - **Generators:** names are plain identifiers; subfolders such as
   `make:controller Admin/Post` aren't supported yet.
 - **Dev loop:** reload is a `cargo watch` restart, not hot patching.

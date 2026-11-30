@@ -161,7 +161,12 @@ impl Hash {
             .map_err(|e| Error::msg(format!("hashing failed: {e}")))
     }
 
+    /// Checks a password against an Argon2 hash, or a bcrypt hash (`$2y$`,
+    /// `$2b$`, `$2a$`) such as those Laravel stores, so migrated users can log in.
     pub fn check(password: &str, hash: &str) -> bool {
+        if Self::is_bcrypt(hash) {
+            return bcrypt::verify(password, hash).unwrap_or(false);
+        }
         use argon2::password_hash::{PasswordHash, PasswordVerifier};
         PasswordHash::new(hash)
             .map(|h| {
@@ -170,6 +175,18 @@ impl Hash {
                     .is_ok()
             })
             .unwrap_or(false)
+    }
+}
+
+impl Hash {
+    fn is_bcrypt(hash: &str) -> bool {
+        ["$2y$", "$2b$", "$2a$"].iter().any(|p| hash.starts_with(p))
+    }
+
+    /// Whether `hash` should be replaced with a fresh Argon2 hash (e.g. after a
+    /// successful login with a migrated bcrypt hash).
+    pub fn needs_rehash(hash: &str) -> bool {
+        !hash.starts_with("$argon2id$")
     }
 }
 

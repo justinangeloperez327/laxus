@@ -31,6 +31,14 @@ app.events().listen_fn(|e: PostPublished, app| async move { Ok(()) });
 app.dispatch(PostPublished { post_id: 1 }).await?;
 ```
 
+Slow listeners can run on the queue instead. The event must be
+`Serialize + Deserialize`; dispatching it pushes a job, and `laxus queue:work`
+calls the listener (immediately with the `sync` driver):
+
+```rust,ignore
+app.listen_queued::<PostPublished, _>(NotifyFollowers);   // in boot()
+```
+
 ## Queues
 
 ```rust,ignore

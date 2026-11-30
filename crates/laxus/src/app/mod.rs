@@ -170,6 +170,35 @@ impl Application {
             .expect("event service is resolved at boot")
     }
 
+    /// Registers a listener that runs on the queue: dispatching `E` pushes a
+    /// job, and a worker (`laxus queue:work`) calls the listener. With the
+    /// `sync` queue driver it runs immediately. Call in a provider's `boot`.
+    pub fn listen_queued<E, L>(&self, listener: L)
+    where
+        E: Clone + Send + Sync + serde::Serialize + serde::de::DeserializeOwned + 'static,
+        L: crate::events::Listener<E> + 'static,
+    {
+        let name = format!("laxus.listener:{}", std::any::type_name::<L>());
+        let listener = std::sync::Arc::new(listener);
+        self.queue().register_runner(
+            &name,
+            std::sync::Arc::new(move |data, app| {
+                let listener = listener.clone();
+                Box::pin(async move {
+                    let event: E = serde_json::from_value(data)?;
+                    listener.handle(&event, &app).await
+                })
+            }),
+        );
+        self.events().listen_fn(move |event: E, app: Application| {
+            let name = name.clone();
+            async move {
+                let data = serde_json::to_value(&event)?;
+                app.queue().dispatch_named(&app, &name, data).await
+            }
+        });
+    }
+
     /// Dispatches an event to its listeners.
     pub async fn dispatch<E: Clone + Send + Sync + 'static>(&self, event: E) -> Result<()> {
         self.events().dispatch(self, event).await
