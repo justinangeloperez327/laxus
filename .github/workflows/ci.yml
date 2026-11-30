@@ -31,6 +31,14 @@ jobs:
       - run: cargo test --workspace
       - run: cargo test -p laxus --features smtp --test smtp
 
+  generated-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/smoke_generated_app.sh
+
   msrv:
     runs-on: ubuntu-latest
     steps:
