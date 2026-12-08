@@ -23,13 +23,13 @@ pub(crate) fn cookie_value(app: &Application, id: &str) -> Result<String> {
 }
 
 /// Starts the session, runs the request, then saves the session and sets the cookie.
-pub(crate) async fn start_session(
-    State(app): State<Application>,
-    mut req: Request,
-    next: Next,
-) -> Response {
+pub(crate) async fn start_session<F, Fut>(app: &Application, mut req: Request, run: F) -> Response
+where
+    F: FnOnce(Request) -> Fut,
+    Fut: std::future::Future<Output = Response>,
+{
     let Some(mgr) = app.sessions() else {
-        return next.run(req).await;
+        return run(req).await;
     };
     let enc = match app.encrypter() {
         Ok(e) => e,
@@ -49,24 +49,15 @@ pub(crate) async fn start_session(
             .map(|d| (id.clone(), d)),
         None => None,
     };
-    let (id, data) = loaded.unwrap_or_else(|| (new_id(), SessionMap::new()));
+    let fresh = loaded.is_none();
+    // A new session's id is generated only if it ends up being saved.
+    let (id, data) = loaded.unwrap_or_else(|| (String::new(), SessionMap::new()));
     let session = Session::new(id, data);
     session.age_flash();
     req.extensions_mut().insert(session.clone());
 
-    let mut res = next.run(req).await;
+    let mut res = run(req).await;
 
-    let (id, data) = {
-        let mut inner = session.inner.lock_safe();
-        if inner.invalidate || inner.regenerate {
-            let old = std::mem::replace(&mut inner.id, new_id());
-            let store = mgr.store.clone();
-            tokio::spawn(async move {
-                let _ = store.destroy(&old).await;
-            });
-        }
-        (inner.id.clone(), inner.data.clone())
-    };
     let (hits, out_of) = mgr.lottery;
     if out_of > 0 && rand::Rng::gen_range(&mut rand::thread_rng(), 0..out_of) < hits {
         let store = mgr.store.clone();
@@ -78,6 +69,27 @@ pub(crate) async fn start_session(
             }
         });
     }
+    let (id, data) = {
+        let mut inner = session.inner.lock_safe();
+        // A new session nobody wrote to isn't stored and gets no cookie, so
+        // anonymous and API traffic doesn't fill the session store.
+        if fresh && !inner.invalidate && !inner.regenerate && Session::is_blank(&inner.data) {
+            return res;
+        }
+        if inner.invalidate || inner.regenerate {
+            let old = std::mem::replace(&mut inner.id, new_id());
+            if !old.is_empty() {
+                let store = mgr.store.clone();
+                tokio::spawn(async move {
+                    let _ = store.destroy(&old).await;
+                });
+            }
+        }
+        if inner.id.is_empty() {
+            inner.id = new_id();
+        }
+        (inner.id.clone(), inner.data.clone())
+    };
     if let Err(e) = mgr.store.save(&id, &data, mgr.lifetime).await {
         tracing::error!("failed to save session: {e}");
     }

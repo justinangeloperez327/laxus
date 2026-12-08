@@ -14,6 +14,9 @@ server. These gaps are known:
 - **Drivers:** the rate limiter and broadcasting are per process.
 - **Mail:** SMTP STARTTLS and authentication aren't exercised by the tests
   (the test server is plain SMTP).
+- **Performance:** Laxus adds about 4–5 µs per request over plain axum, and
+  the `throttle` middleware costs more than it should under concurrent load
+  (see [Benchmarks](benchmarks.md)).
 - **Auth:** no two-factor authentication.
 - **Dev loop:** reload is a `cargo watch` restart, not hot patching.
 - Not published to crates.io yet; depend on the git repository.

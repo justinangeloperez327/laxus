@@ -17,6 +17,10 @@ pub async fn handler(session: Session) {
 
 `Redirect::...().with(key, value)` flashes too.
 
+A new session is only stored, and its cookie only sent, once something is
+written to it (including the CSRF token a form renders). Anonymous visitors,
+bots and API clients therefore don't fill the session store.
+
 ## CSRF
 
 The `web` group includes `csrf`: every POST/PUT/PATCH/DELETE needs the

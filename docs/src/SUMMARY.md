@@ -16,5 +16,6 @@
 - [Console and the `laxus` CLI](console.md)
 - [Testing](testing.md)
 - [Error codes](errors.md)
+- [Benchmarks](benchmarks.md)
 - [Stability](stability.md)
 - [Limitations and roadmap](limitations.md)

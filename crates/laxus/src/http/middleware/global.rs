@@ -7,57 +7,78 @@ use super::*;
 // Global middleware
 // ---------------------------------------------------------------------------
 
-/// Turns `POST` + `_method=PUT` (form field or `X-HTTP-Method-Override`) into `PUT`.
-pub(crate) async fn method_spoofing(mut req: Request, next: Next) -> Response {
-    if req.method() == Method::POST {
-        let header_override = req
-            .headers()
-            .get("x-http-method-override")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-        let mut method = header_override;
-        let is_form = req
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|ct| ct.starts_with("application/x-www-form-urlencoded"));
-        if method.is_none() && is_form {
-            let (parts, body) = req.into_parts();
-            let bytes = match axum::body::to_bytes(body, 16 * 1024 * 1024).await {
-                Ok(b) => b,
-                Err(_) => return Error::http(413, "Payload Too Large").into_response(),
-            };
-            method = form_urlencoded::parse(&bytes)
-                .find(|(k, _)| k == "_method")
-                .map(|(_, v)| v.into_owned());
-            req = Request::from_parts(parts, Body::from(bytes));
+/// Every request's framework middleware in one pass (one axum layer instead
+/// of seven, which matters: each layer clones its inner service per request).
+///
+/// Order: method spoofing, request id, maintenance mode, `Application`
+/// extension, session, kernel (redirects, flash, error rendering); on the way
+/// out, security headers and the request id header.
+pub(crate) async fn pipeline(State(app): State<Application>, req: Request, next: Next) -> Response {
+    let mut req = match spoof_method(req).await {
+        Ok(req) => req,
+        Err(res) => return res,
+    };
+    let id = request_id(&mut req);
+    let mut res = match maintenance_response(&app, &req) {
+        Some(res) => res,
+        None => {
+            req.extensions_mut().insert(app.clone());
+            crate::session::start_session(&app, req, |req| {
+                super::kernel(&app, req, |req| next.run(req))
+            })
+            .await
         }
-        if let Some(m) =
-            method.and_then(|m| Method::from_bytes(m.to_ascii_uppercase().as_bytes()).ok())
-        {
-            if matches!(m, Method::PUT | Method::PATCH | Method::DELETE) {
-                *req.method_mut() = m;
-            }
-        }
+    };
+    add_security_headers(&app, &mut res);
+    if let Some(id) = id {
+        res.headers_mut().insert("x-request-id", id);
     }
-    next.run(req).await
+    res
 }
 
-/// Adds an `x-request-id` header (reusing the incoming one).
-pub(crate) async fn request_id(mut req: Request, next: Next) -> Response {
-    let id = req
-        .headers()
-        .get("x-request-id")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string)
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    if let Ok(v) = HeaderValue::from_str(&id) {
-        req.headers_mut().insert("x-request-id", v.clone());
-        let mut res = next.run(req).await;
-        res.headers_mut().insert("x-request-id", v);
-        return res;
+/// Turns `POST` + `_method=PUT` (form field or `X-HTTP-Method-Override`) into `PUT`.
+async fn spoof_method(mut req: Request) -> std::result::Result<Request, Response> {
+    if req.method() != Method::POST {
+        return Ok(req);
     }
-    next.run(req).await
+    let mut method = req
+        .headers()
+        .get("x-http-method-override")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let is_form = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("application/x-www-form-urlencoded"));
+    if method.is_none() && is_form {
+        let (parts, body) = req.into_parts();
+        let bytes = axum::body::to_bytes(body, 16 * 1024 * 1024)
+            .await
+            .map_err(|_| Error::http(413, "Payload Too Large").into_response())?;
+        method = form_urlencoded::parse(&bytes)
+            .find(|(k, _)| k == "_method")
+            .map(|(_, v)| v.into_owned());
+        req = Request::from_parts(parts, Body::from(bytes));
+    }
+    if let Some(m) = method.and_then(|m| Method::from_bytes(m.to_ascii_uppercase().as_bytes()).ok())
+    {
+        if matches!(m, Method::PUT | Method::PATCH | Method::DELETE) {
+            *req.method_mut() = m;
+        }
+    }
+    Ok(req)
+}
+
+/// Ensures the request has an `x-request-id` (reusing the incoming one) and
+/// returns it for the response.
+fn request_id(req: &mut Request) -> Option<HeaderValue> {
+    let id = match req.headers().get("x-request-id") {
+        Some(v) if v.to_str().is_ok() => return Some(v.clone()),
+        _ => HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()).ok()?,
+    };
+    req.headers_mut().insert("x-request-id", id.clone());
+    Some(id)
 }
 
 /// Whether `url` is a relative path or points at `host`.
@@ -77,12 +98,7 @@ pub(crate) fn same_origin(url: &str, host: Option<&str>) -> bool {
 
 /// Adds conservative security headers unless the response already set them
 /// (`app.security_headers = false` turns this off).
-pub(crate) async fn security_headers(
-    State(app): State<Application>,
-    req: Request,
-    next: Next,
-) -> Response {
-    let mut res = next.run(req).await;
+fn add_security_headers(app: &Application, res: &mut Response) {
     if app.config().bool("app.security_headers", true) {
         let h = res.headers_mut();
         for (name, value) in [
@@ -95,39 +111,36 @@ pub(crate) async fn security_headers(
             }
         }
     }
-    res
 }
 
-/// Returns 503 while `storage/framework/down` exists (`laxus down`).
-pub(crate) async fn maintenance(
-    State(app): State<Application>,
-    req: Request,
-    next: Next,
-) -> Response {
-    let marker = app.path("storage/framework/down");
-    if marker.exists() {
-        let secret = std::fs::read_to_string(&marker).unwrap_or_default();
-        let secret = secret.trim();
-        let bypass = !secret.is_empty()
-            && req.uri().query().is_some_and(|q| {
-                form_urlencoded::parse(q.as_bytes()).any(|(k, v)| {
-                    k == "secret" && crate::crypt::constant_time_eq(v.as_bytes(), secret.as_bytes())
-                })
-            });
-        if !bypass {
-            if wants_json(req.headers(), req.uri().path()) {
-                return (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    axum::Json(serde_json::json!({"message": "Service Unavailable"})),
-                )
-                    .into_response();
-            }
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Html(simple_page(503, "Service Unavailable", None)),
-            )
-                .into_response();
-        }
+/// A 503 while `storage/framework/down` exists (`laxus down`), unless the
+/// request carries the bypass secret.
+fn maintenance_response(app: &Application, req: &Request) -> Option<Response> {
+    let secret = app.maintenance_secret()?;
+    let secret: &str = &secret;
+    let bypass = !secret.is_empty()
+        && req.uri().query().is_some_and(|q| {
+            form_urlencoded::parse(q.as_bytes()).any(|(k, v)| {
+                k == "secret" && crate::crypt::constant_time_eq(v.as_bytes(), secret.as_bytes())
+            })
+        });
+    if bypass {
+        return None;
     }
-    next.run(req).await
+    if wants_json(req.headers(), req.uri().path()) {
+        return Some(
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                axum::Json(serde_json::json!({"message": "Service Unavailable"})),
+            )
+                .into_response(),
+        );
+    }
+    Some(
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Html(simple_page(503, "Service Unavailable", None)),
+        )
+            .into_response(),
+    )
 }

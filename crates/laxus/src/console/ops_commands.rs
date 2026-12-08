@@ -176,6 +176,7 @@ builtin!(
                 .cloned()
                 .unwrap_or_default(),
         )?;
+        app.forget_maintenance_state();
         println!("Application is now in maintenance mode.");
         Ok(())
     }
@@ -188,6 +189,7 @@ builtin!(
     |cmd| cmd,
     |app, _args| {
         let _ = std::fs::remove_file(app.storage_path("framework/down"));
+        app.forget_maintenance_state();
         println!("Application is now live.");
         Ok(())
     }

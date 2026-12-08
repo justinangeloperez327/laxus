@@ -5,7 +5,11 @@ use super::*;
 
 /// The HTTP kernel: resolves redirect targets, applies flash data and renders errors
 /// as JSON, HTML or a redirect depending on the request.
-pub(crate) async fn kernel(State(app): State<Application>, req: Request, next: Next) -> Response {
+pub(crate) async fn kernel<F, Fut>(app: &Application, req: Request, run: F) -> Response
+where
+    F: FnOnce(Request) -> Fut,
+    Fut: Future<Output = Response>,
+{
     let json = wants_json(req.headers(), req.uri().path());
     let referer = req
         .headers()
@@ -21,7 +25,7 @@ pub(crate) async fn kernel(State(app): State<Application>, req: Request, next: N
     // users to another site (open redirect).
     let referer = referer.filter(|r| same_origin(r, host.as_deref()));
     let session = req.extensions().get::<Session>().cloned();
-    let mut res = next.run(req).await;
+    let mut res = run(req).await;
 
     if let Some(FlashData(items)) = res.extensions_mut().remove::<FlashData>() {
         if let Some(s) = &session {
@@ -49,7 +53,7 @@ pub(crate) async fn kernel(State(app): State<Application>, req: Request, next: N
         }
     }
     if let Some(report) = res.extensions().get::<Arc<ErrorReport>>().cloned() {
-        return render_error(&app, &report, json, referer, session);
+        return render_error(app, &report, json, referer, session);
     }
     res
 }

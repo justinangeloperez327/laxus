@@ -5,7 +5,6 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use axum::Extension;
 use axum::extract::DefaultBodyLimit;
 use tower::Layer;
 
@@ -76,6 +75,8 @@ struct Inner {
     commands: RwLock<Vec<Arc<dyn Command>>>,
     schedule: RwLock<Schedule>,
     sessions: OnceLock<Option<Arc<SessionManager>>>,
+    /// When maintenance mode was last checked, and its secret if the app was down.
+    maintenance: std::sync::Mutex<Option<(std::time::Instant, Option<Arc<str>>)>>,
 }
 
 /// The Laxus application. Cheap to clone; pass it anywhere.
@@ -327,6 +328,29 @@ impl Application {
 
     // ----- HTTP -----
 
+    /// The bypass secret (possibly empty) while the app is in maintenance mode.
+    /// The marker file is re-checked at most once a second.
+    pub(crate) fn maintenance_secret(&self) -> Option<Arc<str>> {
+        use crate::sync::MutexExt;
+        let mut cached = self.inner.maintenance.lock_safe();
+        if let Some((at, secret)) = cached.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(1) {
+                return secret.clone();
+            }
+        }
+        let secret = std::fs::read_to_string(self.storage_path("framework/down"))
+            .ok()
+            .map(|s| Arc::from(s.trim()));
+        *cached = Some((std::time::Instant::now(), secret.clone()));
+        secret
+    }
+
+    /// Makes the next request re-check maintenance mode (`down`/`up` call this).
+    pub(crate) fn forget_maintenance_state(&self) {
+        use crate::sync::MutexExt;
+        *self.inner.maintenance.lock_safe() = None;
+    }
+
     /// The complete HTTP service (routes + global middleware).
     pub fn http(&self) -> axum::Router {
         // `Application` values only exist after `build()` set the router.
@@ -338,32 +362,17 @@ impl Application {
             .cloned()
             .expect("router is set by build()");
         let limit = self.config().int("app.max_body_size", 8 * 1024 * 1024) as usize;
-        let mut r = routes
-            .layer(DefaultBodyLimit::max(limit))
-            .layer(axum::middleware::from_fn_with_state(
-                self.clone(),
-                mw::kernel,
-            ))
-            .layer(axum::middleware::from_fn_with_state(
-                self.clone(),
-                crate::session::start_session,
-            ))
-            .layer(Extension(self.clone()))
-            .layer(axum::middleware::from_fn_with_state(
-                self.clone(),
-                mw::maintenance,
-            ))
-            .layer(axum::middleware::from_fn_with_state(
-                self.clone(),
-                mw::security_headers,
-            ));
-        if self.config().bool("cors.enabled", false) {
-            r = r.layer(cors_layer(self.config()));
-        }
-        let r = r
-            .layer(axum::middleware::from_fn(mw::request_id))
-            .layer(tower_http::trace::TraceLayer::new_for_http());
-        let svc = axum::middleware::from_fn(mw::method_spoofing).layer(r);
+        let routes = routes.layer(DefaultBodyLimit::max(limit));
+        // Framework middleware runs before routing (method spoofing must).
+        let svc = axum::middleware::from_fn_with_state(self.clone(), mw::pipeline).layer(routes);
+        let svc = tower::ServiceBuilder::new()
+            .layer(tower_http::trace::TraceLayer::new_for_http())
+            .option_layer(
+                self.config()
+                    .bool("cors.enabled", false)
+                    .then(|| cors_layer(self.config())),
+            )
+            .service(svc);
         axum::Router::new().fallback_service(svc)
     }
 }

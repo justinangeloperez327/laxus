@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -17,7 +17,7 @@ use super::wants_json;
 use crate::app::Application;
 use crate::error::{Error, ErrorKind, ErrorReport, Result};
 use crate::session::Session;
-use crate::sync::{MutexExt, RwLockExt};
+use crate::sync::RwLockExt;
 
 mod global;
 mod kernel;

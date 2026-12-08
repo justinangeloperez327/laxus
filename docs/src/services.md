@@ -172,7 +172,8 @@ rejected.
 
 ### S3 and compatible services
 
-With laxus' `s3` feature, a disk can live on AWS S3 or any S3-compatible
+With laxus' `s3` feature (which needs Rust 1.88; the rest of Laxus
+builds on 1.85), a disk can live on AWS S3 or any S3-compatible
 service (MinIO, Cloudflare R2, …):
 
 ```toml

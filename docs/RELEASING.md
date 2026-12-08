@@ -5,7 +5,7 @@ except the final `cargo publish`, which needs a crates.io token.
 
 ## Checklist
 
-1. `main` is green in CI (lint, MSRV, SQLite, PostgreSQL, MySQL, Redis, docs).
+1. `main` is green in CI (lint, MSRV, SQLite, PostgreSQL, MySQL, Redis, S3, generated app, docs).
 2. Update `CHANGELOG.md`: move **Unreleased** under the new version and date,
    with a **Breaking** section if anything breaks.
 3. Bump `version` in the root `Cargo.toml` (`[workspace.package]` and the

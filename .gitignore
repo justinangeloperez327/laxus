@@ -3,3 +3,4 @@
 .env
 /storage/logs/*
 .DS_Store
+dump.rdb

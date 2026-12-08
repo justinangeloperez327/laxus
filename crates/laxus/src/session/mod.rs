@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::body::Body;
-use axum::extract::{FromRequestParts, Request, State};
+use axum::extract::{FromRequestParts, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::Next;
@@ -80,8 +80,13 @@ impl Session {
         }
     }
 
+    /// The session id. A new session gets one on first use.
     pub fn id(&self) -> String {
-        self.inner.lock_safe().id.clone()
+        let mut inner = self.inner.lock_safe();
+        if inner.id.is_empty() {
+            inner.id = new_id();
+        }
+        inner.id.clone()
     }
 
     pub fn get_value(&self, key: &str) -> Option<Value> {
@@ -156,6 +161,13 @@ impl Session {
     }
 
     /// Removes last request's flash data and marks this request's flash as old.
+    /// Whether `data` holds nothing but empty flash bookkeeping.
+    pub(crate) fn is_blank(data: &SessionMap) -> bool {
+        data.iter().all(|(k, v)| {
+            (k == FLASH_OLD || k == FLASH_NEW) && v.as_array().is_some_and(Vec::is_empty)
+        })
+    }
+
     pub(crate) fn age_flash(&self) {
         let mut inner = self.inner.lock_safe();
         for k in Self::list(&inner.data, FLASH_OLD) {

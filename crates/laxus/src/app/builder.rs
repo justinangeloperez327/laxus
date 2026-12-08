@@ -185,6 +185,7 @@ impl AppBuilder {
                 commands: RwLock::new(vec![]),
                 schedule: RwLock::new(Schedule::default()),
                 sessions: OnceLock::new(),
+                maintenance: std::sync::Mutex::default(),
             }),
         };
 
@@ -237,7 +238,9 @@ impl AppBuilder {
         }
         let (axum_router, table) = router.build(&app)?;
         let _ = app.inner.routes.set(table);
-        let _ = app.inner.router.set(axum_router);
+        // `with_state` turns every boxed handler into a ready `Route` once;
+        // without it axum rebuilds each handler (and its middleware) per request.
+        let _ = app.inner.router.set(axum_router.with_state(()));
         // Resolve core services now so a misconfiguration (unknown driver,
         // missing feature) fails at startup instead of inside a request.
         app.make::<Cache>()?;

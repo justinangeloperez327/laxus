@@ -190,7 +190,10 @@ async fn uploads_are_sandboxed_and_responses_have_security_headers() {
 #[tokio::test]
 async fn session_cookie_is_secure_over_https() {
     let routes = |r: &mut Router| {
-        r.get("/", || async { "ok" });
+        r.get("/", |s: Session| async move {
+            s.put("visited", true);
+            "ok"
+        });
     };
     let t = TestApp::new(
         Application::builder()
@@ -313,4 +316,32 @@ async fn login_timing_does_not_reveal_accounts() {
         unknown * 3 >= known,
         "unknown user rejected in {unknown:?} vs {known:?} for a real account"
     );
+}
+
+/// Anonymous requests that never touch the session don't create one, so
+/// bots can't fill the session store; a session that gets written to does.
+#[tokio::test]
+async fn untouched_sessions_are_not_stored() {
+    let t = TestApp::new(
+        Application::builder()
+            .without_env()
+            .set("session.driver", "memory")
+            .routes(|r| {
+                r.get("/plain", || async { "ok" });
+                r.get("/write", |s: Session| async move {
+                    s.put("k", 1);
+                    "ok"
+                });
+                r.get("/read", |s: Session| async move {
+                    format!("{:?}", s.get::<i64>("k"))
+                });
+            }),
+    )
+    .await;
+    assert!(t.get("/plain").await.header("set-cookie").is_none());
+    assert!(t.get("/write").await.header("set-cookie").is_some());
+    // The cookie jar now holds the session, which keeps being refreshed.
+    let res = t.get("/read").await;
+    res.assert_see("Some(1)");
+    assert!(res.header("set-cookie").is_some());
 }

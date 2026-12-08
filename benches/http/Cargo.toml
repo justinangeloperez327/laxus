@@ -1,0 +1,23 @@
+[package]
+name = "laxus-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "HTTP throughput of Laxus compared with plain axum"
+
+[dependencies]
+laxus = { path = "../../crates/laxus" }
+axum = "0.8"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+pprof = { version = "0.15", optional = true }
+
+[features]
+# `--features profile`: sample the server while one case runs and print the hottest functions.
+profile = ["dep:pprof"]

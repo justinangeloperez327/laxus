@@ -23,6 +23,8 @@ The first release. Highlights:
 - Notifications (mail, queued mail, database inbox) and WebSocket
   broadcasting with private-channel authorization.
 - The `laxus` CLI: `new`, 20+ generators, `make:auth`, and app commands.
+- A benchmark suite against plain axum (`benches/http`, results in the guide).
+  Untouched sessions are no longer stored or sent as cookies.
 - `laxus::testing::TestApp` for HTTP and database tests.
 
 Security hardening done before release: identifier quoting (SQL injection

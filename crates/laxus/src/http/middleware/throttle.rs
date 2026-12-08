@@ -13,20 +13,29 @@ pub(super) const THROTTLE_SWEEP_AT: usize = 1_024;
 /// rather than grow without bound.
 pub(super) const THROTTLE_MAX_KEYS: usize = 100_000;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// One client's window. Counters are atomics so the hot path only needs a
+/// shard's read lock.
 pub(super) struct Window {
-    start: Instant,
-    length: Duration,
-    hits: u64,
+    /// Milliseconds since the limiter's epoch.
+    start: AtomicU64,
+    hits: AtomicU64,
+    length_ms: AtomicU64,
 }
+
+type Shard = RwLock<HashMap<String, Arc<Window>>>;
 
 /// `throttle:<max>,<minutes>`: fixed-window rate limit per client IP and path.
 ///
-/// Memory is bounded: expired windows are swept once more than 1,024 keys are
-/// tracked (at most once a second), and the table is reset above 100,000 keys.
+/// Keys are spread over 16 shards. Memory is bounded: a shard sweeps expired
+/// windows once it holds more than 1,024 / 16 keys (at most once a second per
+/// shard), and is reset if it reaches its share of the 100,000-key cap.
 pub struct Throttle {
-    windows: Mutex<HashMap<String, Window>>,
-    last_sweep: Mutex<Instant>,
-    max_keys: usize,
+    epoch: Instant,
+    shards: Vec<Shard>,
+    last_sweep: Vec<AtomicU64>,
+    per_shard_max: usize,
 }
 
 impl Default for Throttle {
@@ -38,55 +47,84 @@ impl Default for Throttle {
 impl Throttle {
     /// A limiter that tracks at most `max_keys` clients/paths.
     pub fn with_max_keys(max_keys: usize) -> Self {
+        let max_keys = max_keys.max(1);
+        let n = max_keys.min(16);
         Self {
-            windows: Mutex::default(),
-            last_sweep: Mutex::new(Instant::now()),
-            max_keys: max_keys.max(1),
+            epoch: Instant::now(),
+            shards: (0..n).map(|_| RwLock::default()).collect(),
+            last_sweep: (0..n).map(|_| AtomicU64::new(0)).collect(),
+            per_shard_max: max_keys / n,
         }
     }
 
     /// Number of keys currently tracked.
     pub fn tracked(&self) -> usize {
-        self.windows.lock().map(|w| w.len()).unwrap_or(0)
+        self.shards.iter().map(|s| s.read_safe().len()).sum()
+    }
+
+    fn shard_of(&self, key: &str) -> usize {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let h = BuildHasherDefault::<DefaultHasher>::default().hash_one(key);
+        (h % self.shards.len() as u64) as usize
+    }
+
+    fn window(&self, shard: usize, key: String, now: u64, length_ms: u64) -> Arc<Window> {
+        if let Some(w) = self.shards[shard].read_safe().get(&key) {
+            return w.clone();
+        }
+        let mut map = self.shards[shard].write_safe();
+        let sweep_at = (THROTTLE_SWEEP_AT / self.shards.len()).clamp(1, self.per_shard_max);
+        if map.len() >= sweep_at {
+            let last = self.last_sweep[shard].load(Ordering::Relaxed);
+            if now.saturating_sub(last) >= 1_000 || map.len() >= self.per_shard_max {
+                // An expired window is reset on its next hit anyway, so dropping
+                // it is safe; windows in use by a request are kept.
+                map.retain(|_, w| {
+                    Arc::strong_count(w) > 1
+                        || now.saturating_sub(w.start.load(Ordering::Relaxed))
+                            < w.length_ms.load(Ordering::Relaxed)
+                });
+                self.last_sweep[shard].store(now, Ordering::Relaxed);
+            }
+            if map.len() >= self.per_shard_max {
+                tracing::warn!("rate limiter shard tracked {} keys; resetting", map.len());
+                map.clear();
+            }
+        }
+        map.entry(key)
+            .or_insert_with(|| {
+                Arc::new(Window {
+                    start: AtomicU64::new(now),
+                    hits: AtomicU64::new(0),
+                    length_ms: AtomicU64::new(length_ms),
+                })
+            })
+            .clone()
     }
 
     /// Records a hit; returns `(remaining, seconds until reset)`.
     fn hit(&self, key: String, max: u64, length: Duration) -> (i64, u64) {
-        let now = Instant::now();
-        let mut windows = match self.windows.lock() {
-            Ok(w) => w,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if windows.len() >= THROTTLE_SWEEP_AT.min(self.max_keys) {
-            let mut last = self.last_sweep.lock_safe();
-            if now.duration_since(*last) >= Duration::from_secs(1) || windows.len() >= self.max_keys
+        let now = u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let length_ms = u64::try_from(length.as_millis()).unwrap_or(u64::MAX);
+        let w = self.window(self.shard_of(&key), key, now, length_ms);
+        let mut start = w.start.load(Ordering::Acquire);
+        if now.saturating_sub(start) >= length_ms {
+            // The first request to see the expired window starts a new one.
+            match w
+                .start
+                .compare_exchange(start, now, Ordering::AcqRel, Ordering::Acquire)
             {
-                windows.retain(|_, w| now.duration_since(w.start) < w.length);
-                *last = now;
-            }
-            if windows.len() >= self.max_keys {
-                tracing::warn!("rate limiter tracked {} keys; resetting", windows.len());
-                windows.clear();
+                Ok(_) => {
+                    w.hits.store(0, Ordering::Release);
+                    w.length_ms.store(length_ms, Ordering::Relaxed);
+                    start = now;
+                }
+                Err(current) => start = current,
             }
         }
-        let w = windows.entry(key).or_insert(Window {
-            start: now,
-            length,
-            hits: 0,
-        });
-        if now.duration_since(w.start) >= w.length {
-            *w = Window {
-                start: now,
-                length,
-                hits: 0,
-            };
-        }
-        w.hits += 1;
-        let retry = w
-            .length
-            .saturating_sub(now.duration_since(w.start))
-            .as_secs();
-        (max as i64 - w.hits as i64, retry)
+        let hits = w.hits.fetch_add(1, Ordering::AcqRel) + 1;
+        let retry = length_ms.saturating_sub(now.saturating_sub(start)) / 1_000;
+        (max as i64 - hits as i64, retry)
     }
 }
 
@@ -130,13 +168,17 @@ pub fn client_ip(req: &Request) -> String {
         .extensions()
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
         .map(|c| c.0.ip().to_string());
-    let trusted: Vec<String> = req
-        .extensions()
-        .get::<Application>()
-        .map(|a| a.config().get_or("app.trusted_proxies", vec![]))
+    let app = req.extensions().get::<Application>();
+    let trusted: Vec<&str> = app
+        .and_then(|a| a.config().value("app.trusted_proxies"))
+        .and_then(|v| v.as_array())
+        .map(|list| list.iter().filter_map(|v| v.as_str()).collect())
         .unwrap_or_default();
-    let trust_all = trusted.iter().any(|t| t == "*");
-    let peer_trusted = trust_all || peer.as_ref().is_some_and(|p| trusted.contains(p));
+    if trusted.is_empty() {
+        return peer.unwrap_or_else(|| "unknown".into());
+    }
+    let trust_all = trusted.contains(&"*");
+    let peer_trusted = trust_all || peer.as_deref().is_some_and(|p| trusted.contains(&p));
     if peer_trusted {
         if let Some(chain) = req
             .headers()
